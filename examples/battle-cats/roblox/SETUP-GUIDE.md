@@ -6,7 +6,8 @@ This guide takes you from nothing to playing the 2D Battle Cats game in Roblox. 
 
 - a 2D Battle Cats game that runs on your screen inside Roblox
 - 772 cats, 902 stages, real cat and enemy animations, castles and backgrounds
-- abilities such as freeze, waves, crits and barriers
+- abilities such as freeze, waves, crits and barriers, shown with the game's own effect animations
+- the real buttons and screens: battle buttons, Cat Cannon, Victory! / Defeat..., and the Upgrade screen with Catfruit Evolution
 
 **Time needed:** about 15 minutes (most of it is installing Roblox Studio).
 
@@ -31,7 +32,7 @@ This guide takes you from nothing to playing the 2D Battle Cats game in Roblox. 
 
 - A **Windows PC or Mac**. Roblox Studio does not run on phones, tablets or Chromebooks.
 - A free **Roblox account**. Sign up at roblox.com if you don't have one.
-- The file **`BattleCats.rbxlx`**, from the shared Google Drive folder. It is about 70 MB.
+- The file **`BattleCats.rbxlx`**, from the shared Google Drive folder. It is about 85 MB.
 
 You do **not** need an API key, a credit card, or any programming tools.
 
@@ -51,7 +52,8 @@ Roblox Studio is Roblox's free program for making games.
 ## 3. Download the game file
 
 1. Open the shared Google Drive folder **"Battle Cats Roblox"**.
-2. Find **`BattleCats.rbxlx`**.
+2. Find **`BattleCats.rbxlx`** (about 85 MB).
+   - If you have an older copy, delete it and use this one. Your old saved place won't get the new screens.
 3. Click the **⋮** (three dots) next to it, then click **Download**.
    - Google may say it can't scan the file for viruses because it is large. Click **Download anyway**.
 4. The file goes to your **Downloads** folder. Leave it there, or move it somewhere easy such as your Desktop.
@@ -85,29 +87,43 @@ To stop playing, click the red **■ Stop** button (or press **Shift + F5**).
 | Action | Mouse | Keyboard |
 |---|---|---|
 | Send out a cat | Click its button at the bottom | **1, 2, 3 … 0** (slots 1–10) |
-| Level up the Worker Cat (earns money faster, holds more) | Click **Worker Lv** (bottom-left) | **Q** |
-| Fire the Cat Cannon when it's charged | Click **CAT CANNON** / **FIRE!** (bottom-right) | **E** |
-| Pause | **Pause** (top) | **P** |
+| Level up the Worker Cat (earns money faster, holds more) | Click the **Worker Cat** button (bottom-left, shows "Level" and its price) | **Q** |
+| Fire the Cat Cannon when it's charged | Click the **Cat Cannon** button (bottom-right) when it says **Fire!!** | **E** |
+| Pause | The round **pause** button (top-left) | **P** |
 | Speed up the battle | **x1 → x2 → x4** (top) | |
 | Look around the battlefield | Click and drag the battlefield left / right (swipe on a phone) | **← / →** arrow keys |
-| Zoom in / out | Mouse wheel, or the **+** and **-** buttons (top) | **=** and **-** |
+| Zoom in / out | Mouse wheel, or the small **+** and **-** buttons (top-left) | **=** and **-** |
 
 **How a battle works:**
 
-- Your money (top-right) goes up over time. Each cat costs money and has a recharge time; its button is grey until it's ready.
+- Your money (top-right) goes up over time. Each cat costs money and has a recharge time; its picture is darker until it's ready, and a yellow bar under it fills while it recharges.
+- The buttons, numbers and battle effects are the real pictures and animations from the game: the hit sparks, critical hits, waves, surges, freeze / slow / weaken / curse icons, barriers, the souls that float up when a unit is defeated, the boss shockwave, and the Cat Cannon's beam and blasts.
+- The Cat Cannon button fills up with colour from the bottom as it charges, just like the original.
 - Like the real game, the battle starts looking at your cat base. Drag the battlefield (or use the arrow keys) to see the enemy castle, and zoom out to see more.
 - Every cat and enemy uses its real animations from the game: walking, standing still between attacks, attacking, and being knocked back.
-- Floating words show abilities as they happen: **CRITICAL**, **FREEZE**, **WAVE**, **BARRIER**, **WARP**, and so on. Frozen units turn blue, cursed units turn purple, and slowed units turn lilac.
-- Waves show as blue bands sweeping forward. Surges show as orange columns.
+- Units are knocked back with the same hops as the original (a big double hop for the boss shockwave).
 
 **Choosing your cats:**
 
 1. On the title screen, click **LINEUP**.
 2. Type a name in the search box, e.g. *Bahamut*, *Jamiera* or *Moneko*.
 3. Click a cat to put it in the highlighted slot.
-4. **Form N >** cycles through the cat's forms (Normal, Evolved, True, Ultra).
-5. **+ / −** change the level used for all your cats.
+4. **Form N >** cycles through the forms the cat has unlocked (Normal, Evolved, and True / Ultra once you have evolved it).
+5. **+ / −** change the starting level for all your cats.
 6. Click **Done**.
+
+**Upgrading and evolving (the real Upgrade screen):**
+
+1. In **LINEUP**, click a cat's slot at the top so it is highlighted, then click **Upgrade / Evolve**.
+2. The Upgrade screen opens with the cat moving in its frame, its level, and your XP (top-right).
+3. Click **Upgrade!!** to raise the level by 1. The XP it costs is shown under the button.
+4. When the round **Evolve** button appears, click it:
+   - Evolved forms just need level 10.
+   - True and Ultra forms open the **Catfruit Evolution** window. It shows the cat before and after, the Catfruit it needs (the number under each fruit is how many you have; red means not enough), and the XP cost. Click **Evolve** to watch the evolve animation.
+5. The form you pick on the Upgrade screen (the small pictures under the frame) is the one used in your lineup.
+6. Click the **back** arrow (bottom-left) to return.
+
+You get XP and Catfruit by **winning stages** (Catfruit drops are picked from what your lineup needs).
 
 **Chapters:**
 
@@ -119,7 +135,7 @@ To stop playing, click the red **■ Stop** button (or press **Shift + F5**).
 | Zero Legends | many | Very hard |
 | PAC-MAN Collab | 27 | Fun bonus |
 
-> Your lineup and level reset when you stop the game. There's no saving yet.
+> Your lineup, levels, XP, Catfruit and evolutions reset when you stop the game. There's no saving yet.
 
 ---
 
@@ -139,7 +155,10 @@ You can tweak the game without coding. You only change a number or a word.
 | `Config.DEFAULT_CAT_LEVEL = 20` | Starting level for your cats | `30` |
 | `Config.CANNON_DAMAGE = 600` | Cat Cannon power | `2000` |
 | `Config.DISPLAY_MODE = "Screen"` | Full screen, or arcade machine | `"Arcade"` (see section 8) |
-| `Config.SHOW_ABILITY_TEXT = true` | Ability pop-up words | `false` hides them |
+| `Config.SHOW_ABILITY_TEXT = false` | Extra pop-up words for abilities (the real game has none) | `true` shows them |
+| `Config.START_XP = 3000000` | XP you start with for upgrading and evolving | `10000000` |
+| `Config.START_CATFRUIT = 5` | How many of every Catfruit you start with | `50` lets you evolve right away |
+| `Config.XP_REWARD_SCALE = 10` | XP you get for winning (stage XP × this) | `50` |
 | `Config.UNIT_SCALE = 1` | How big the cats and enemies look (1 = like the real game) | `1.3` makes them bigger |
 | `Config.CAMERA_START_ZOOM = 0.35` | How zoomed-out a battle starts (0 = close up, 1 = whole stage) | `1` shows the whole stage |
 
@@ -217,6 +236,16 @@ To go back, change it to `"Screen"`.
 
 - Make sure **ServerScriptService > SpriteServer** exists and isn't disabled.
 - Press Stop and then Play again.
+
+**The Upgrade screen only shows plain grey buttons.**
+
+- That's the backup look, used when the pictures can't be shown. Fix it the same way as "white blobs" above. The buttons still work.
+
+**I can't evolve a cat.**
+
+- Evolved forms need **level 10**. True / Ultra forms need the level shown in the Catfruit Evolution window (often 30), the Catfruit, and the XP.
+- Win stages to earn XP and Catfruit, or raise `Config.START_XP` / `Config.START_CATFRUIT` (section 6).
+- Some cats have no True Form, so the Evolve button disappears once they reach their last form.
 
 **Nothing happens when I press keys.**
 

@@ -24,7 +24,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import test_client  # noqa: E402  (reuses its environment builder)
 
-W, H = 1000, round(600 / 0.7)   # the mock reports AbsoluteSize 1000 x 600 for the 0.7-high battlefield
+W, H = 1000, 600   # the mock reports AbsoluteSize 1000 x 600; the battlefield now fills the whole screen
 
 
 def lua_env():
@@ -111,17 +111,57 @@ class Raster:
                     arr[..., 0] *= c.R; arr[..., 1] *= c.G; arr[..., 2] *= c.B
                 arr[..., 3] *= 1 - float(p.ImageTransparency or 0)
                 self.paste(canvas, Image.fromarray(arr.clip(0, 255).astype(np.uint8), "RGBA"), x, y, w, h, rot)
-        if cls in ("TextLabel", "TextButton") and p.Text and depth > 0 and w > 4:
+        if cls in ("TextLabel", "TextButton") and p.Text and depth > 0 and w > 4 and (p.TextTransparency or 0) < 0.99:
             d = ImageDraw.Draw(canvas)
             col = p.TextColor3
             d.text((x + 2, y + max(0, h / 2 - 6)), str(p.Text)[:40], fill=(int(col.R * 255), int(col.G * 255), int(col.B * 255)) if col else (0, 0, 0))
         kids = [c for c in self.children(inst) if self.props(c).ClassName in
                 ("Frame", "TextLabel", "TextButton", "ImageLabel", "ImageButton", "ScrollingFrame")]
+        grid = [c for c in self.children(inst) if self.props(c).ClassName == "UIGridLayout"]
+        if grid:
+            gp = self.props(grid[0])
+            cs, pad = gp.CellSize, gp.CellPadding
+            gw, gh = cs.X.Scale * w + cs.X.Offset, cs.Y.Scale * h + cs.Y.Offset
+            px, py = pad.X.Scale * w + pad.X.Offset, pad.Y.Scale * h + pad.Y.Offset
+            per_row = max(1, int((w + px) // (gw + px)))
+            order = sorted([c for c in kids if self.props(c).Visible is not False], key=lambda c: self.props(c).LayoutOrder or 0)
+            for n, c in enumerate(order):
+                self.draw(canvas, c, (x + (n % per_row) * (gw + px), y + (n // per_row) * (gh + py), gw, gh), depth + 1)
+            return
+        # horizontal UIListLayout (used by the picture-font rows)
+        lay = [c for c in self.children(inst) if self.props(c).ClassName == "UIListLayout"]
+        row = None
+        if lay and "Horizontal" in str(self.props(lay[0]).FillDirection):
+            lp = self.props(lay[0])
+            items = []
+            for c in kids:
+                cp = self.props(c)
+                if cp.Visible is False:
+                    continue
+                S = cp.Size
+                yy = "RelativeYY" in str(cp.SizeConstraint)
+                cw = S.X.Scale * (h if yy else w) + S.X.Offset
+                ch = S.Y.Scale * h + S.Y.Offset
+                items.append((cp.LayoutOrder or 0, c, cw, ch))
+            items.sort(key=lambda t: t[0])
+            total = sum(t[2] for t in items)
+            al = str(lp.HorizontalAlignment)
+            cx = x + (w - total if "Right" in al else (w - total) / 2 if "Center" in al else 0)
+            row = {}
+            for _, c, cw, ch in items:
+                row[self.L.eval("function(i) return tostring(i) end")(c)] = (cx, y + h - ch, cw, ch)
+                cx += cw
         kids = sorted(enumerate(kids), key=lambda t: (self.props(t[1]).ZIndex or 1, t[0]))
         for _, c in kids:
             cp = self.props(c)
+            if row is not None:
+                r = row.get(self.L.eval("function(i) return tostring(i) end")(c))
+                if r:
+                    self.draw(canvas, c, r, depth + 1)
+                continue
             P, S, A = cp.Position, cp.Size, cp.AnchorPoint
-            cw = S.X.Scale * w + S.X.Offset
+            yy = "RelativeYY" in str(cp.SizeConstraint)
+            cw = S.X.Scale * (h if yy else w) + S.X.Offset
             ch = S.Y.Scale * h + S.Y.Offset
             cx = x + P.X.Scale * w + P.X.Offset - (A.X * cw if A else 0)
             cy = y + P.Y.Scale * h + P.Y.Offset - (A.Y * ch if A else 0)
@@ -146,6 +186,8 @@ def main() -> int:
     ap.add_argument("--shots", type=int, default=4)
     ap.add_argument("--keys", default="", help="keys to press before the first shot, e.g. 'Left*20,Minus*2'")
     ap.add_argument("--out", default="/tmp/battle.png")
+    ap.add_argument("--at", default="", help="comma-separated render numbers to screenshot (instead of --shots)")
+    ap.add_argument("--cannon", action="store_true", help="fire the Cat Cannon whenever it is ready")
     a = ap.parse_args()
     L, M, base64, zstandard = lua_env()
     test_client.setup(L, M, check=False)
@@ -166,8 +208,9 @@ def main() -> int:
     end""")
     step = L.execute("""
     return function(...)
-      local M, gui, n, deploy = ...
+      local M, gui, n, deploy, cannon = ...
       for i = 1, n do
+        if cannon then M.UIS.InputBegan:Fire({ KeyCode = Enum.KeyCode.E }, false) end
         M.RunService.RenderStepped:Fire(1/30); M.runTasks(1/30)
         if deploy and i % 20 == 0 then
           for k = 1, 10 do M.UIS.InputBegan:Fire({ KeyCode = Enum.KeyCode[({ "One", "Two", "Three", "Four", "Five" })[k] or "One"] }, false) end
@@ -183,13 +226,16 @@ def main() -> int:
             press(M, k)
     shots = []
     per = max(1, a.frames // a.shots)
-    for i in range(a.shots):
-        step(M, gui, per if i else per, True)
+    marks = [int(v) for v in a.at.split(",") if v] or [per * (i + 1) for i in range(a.shots)]
+    done = 0
+    for i, mark in enumerate(marks):
+        step(M, gui, mark - done, True, a.cannon)
+        done = mark
         canvas = Image.new("RGBA", (W, H), (0, 0, 0, 255))
         R.pix.clear()
         R.draw(canvas, gui, (0, 0, W, H))
         shots.append(canvas.convert("RGB"))
-        print("shot", i + 1, "at render", (i + 1) * per)
+        print("shot", i + 1, "at render", mark)
     out = Image.new("RGB", (W, H * len(shots)))
     for i, s in enumerate(shots):
         out.paste(s, (0, i * H))

@@ -124,6 +124,18 @@ def main() -> int:
     M.click(M.findAll(gui, function(c) return c.ClassName == "TextButton" and M.textOf(c):sub(1, 10) == "PAC-MAN | " end)[1])
     one("Form N >")
     one("+"); one("+")
+    -- the Upgrade / Catfruit Evolution screen for the selected slot's cat
+    one("Upgrade / Evolve"); frames(5)
+    say(string.format("upgrade screen: upgrade=%d evolve=%d back=%d", #M.buttons(gui, "Upgrade"), #M.buttons(gui, "Evolve"), #M.buttons(gui, "Back")))
+    M.upgradeScreen = #M.buttons(gui, "Upgrade") > 0 and #M.buttons(gui, "Back") > 0
+    one("Upgrade"); frames(3)
+    if #M.buttons(gui, "Evolve") > 0 then
+      one("Evolve"); frames(5)
+      local evo = #M.buttons(gui, "Evolve now") > 0
+      say("evolve window open: " .. tostring(evo))
+      if evo then one("Close") else frames(200, 1/30) end
+    end
+    one("Back"); frames(2)
     one("Done")
 
     one("PLAY")
@@ -194,6 +206,9 @@ def main() -> int:
     """)
     out = sim(M)
     print(out)
+    if "upgrade screen: upgrade=" not in out or not M.upgradeScreen:
+        print("FAIL: the Upgrade screen did not open")
+        return 1
     if "invisible) objects = 0" not in out:
         print("FAIL: some battle objects have zero size and would be invisible in Roblox")
         return 1
@@ -203,8 +218,16 @@ def main() -> int:
     return 0
 
 
+def unpack_text(s: str) -> bytes:
+    if s.startswith("~"):
+        sys.path.insert(0, str(SRC.parent.parent))
+        import bc_roblox_sprites
+        return bc_roblox_sprites.unb85(s)
+    return base64.b64decode(s)
+
+
 def py_decode(b64: str):
-    raw = zstandard.ZstdDecompressor().decompress(base64.b64decode(b64))
+    raw = zstandard.ZstdDecompressor().decompress(unpack_text(b64))
     w, h, n = raw[0] | raw[1] << 8, raw[2] | raw[3] << 8, raw[4]
     pal = [raw[5 + 4 * i: 9 + 4 * i] for i in range(n + 1)]
     off = 5 + 4 * (n + 1)
@@ -236,6 +259,8 @@ def check_decoder(L, M):
         model = SA.decodeModel(entry.md)
         assert model.sw == w and model.sh == h, (model.sw, model.sh, w, h)
         assert len(model.a) == 4, len(model.a)
+        ref_md = zstandard.ZstdDecompressor().decompress(unpack_text(entry.md)).decode()
+        assert len(model.c) == len(ref_md.split(";")[0].split(",")), "model cuts differ"
         print(f"model check: c0_1 {len(model.c) // 6} cuts, {len(model.p) // 13} parts, anims {[model.a[i][1] for i in range(1, 5)]}")
     print(f"decoder check: c0_1 {w}x{h}, {opaque} opaque pixels, Lua == Python")
 

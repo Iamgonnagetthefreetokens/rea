@@ -20,7 +20,10 @@ local UI = require(BC:WaitForChild("UI"))
 local Sprites = require(BC:WaitForChild("Sprites"))
 local SpriteAtlas = require(BC:WaitForChild("SpriteAtlas"))
 local Anim = require(BC:WaitForChild("Anim"))
+local Effects = require(BC:WaitForChild("Effects"))
 local Assets = require(BC:WaitForChild("Assets"))
+local Sheet = require(BC:WaitForChild("Sheet"))
+local UpgradeScreen = require(BC:WaitForChild("UpgradeScreen"))
 local DataFolder = BC:WaitForChild("Data")
 local Data = { Cats = require(DataFolder:WaitForChild("Cats")), Enemies = require(DataFolder:WaitForChild("Enemies")) }
 local Backgrounds = require(DataFolder:WaitForChild("Backgrounds"))
@@ -29,6 +32,11 @@ local Chapters = require(DataFolder:WaitForChild("Chapters"))
 
 local make, C = UI.make, UI.Colors
 local player = Players.LocalPlayer
+-- the original battle interface sheets: img002 (buttons) and img001 (digit fonts)
+local HUD_KEYS = { "ubattle", "unum", "uresult", "upower", "uxp", "ubtn" }
+-- the part of the screen above the battle buttons (the road sits at its bottom when zoomed in);
+-- the field itself fills the whole screen and the buttons sit on the ground, like the original
+local VIEW_FRAC = 0.74
 local playerGui = player:WaitForChild("PlayerGui")
 
 pcall(function() StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.All, false) end)
@@ -76,7 +84,10 @@ local root = make("Frame", {
 }, { make("UIAspectRatioConstraint", { AspectRatio = 16 / 9 }) })
 
 ---------------------------------------------------------------- state
-local state = { level = Config.DEFAULT_CAT_LEVEL, lineup = {}, chapter = 1, map = 1, selectedSlot = 1 }
+local state = { level = Config.DEFAULT_CAT_LEVEL, lineup = {}, chapter = 1, map = 1, selectedSlot = 1,
+	levels = {}, forms = {}, xp = Config.START_XP or 0,
+	-- Catfruit you have (every kind starts at Config.START_CATFRUIT)
+	fruit = setmetatable({}, { __index = function() return Config.START_CATFRUIT or 0 end }) }
 for i, e in ipairs(Config.DEFAULT_LINEUP) do state.lineup[i] = { e[1], e[2] } end
 
 local cleanup = nil
@@ -97,7 +108,37 @@ local function rowHeight(scroller, perScreen)
 	return math.max(28, math.floor(h / perScreen))
 end
 
-local showTitle, showStageSelect, showLineup, startBattle
+local showTitle, showStageSelect, showLineup, startBattle, showUpgrade
+
+---------------------------------------------------------------- upgrade / evolve (the original's screen)
+showUpgrade = function(catId, back, lineupEntry)
+	setScreen()
+	local cat = Data.Cats[catId]
+	if not cat then return back() end
+	local loading = UI.label({ Text = "Loading...", Position = UDim2.new(0.3, 0, 0.4, 0), Size = UDim2.new(0.4, 0, 0.12, 0), Parent = root })
+	local keys = {}
+	for _, k in ipairs(UpgradeScreen.KEYS) do keys[#keys + 1] = k end
+	for form = 1, #cat.f do
+		keys[#keys + 1] = "c" .. catId .. "_" .. form
+		keys[#keys + 1] = "i" .. catId .. "_" .. form
+	end
+	local token = {}
+	state.screenToken = token
+	task.spawn(function()
+		pcall(SpriteAtlas.load, keys)
+		if state.screenToken ~= token or not loading.Parent then return end
+		loading:Destroy()
+		local ctx = { state = state, Data = Data, Config = Config, catId = catId,
+			selectedForm = lineupEntry and lineupEntry[2] or nil,
+			back = function() back() end }
+		local scr = UpgradeScreen.show(root, ctx)
+		cleanup = function()
+			-- the form picked on the Upgrade screen is the one used in the lineup
+			if lineupEntry and ctx.selectedForm then lineupEntry[2] = ctx.selectedForm end
+			if scr and scr.close then pcall(scr.close) end
+		end
+	end)
+end
 
 ---------------------------------------------------------------- title
 showTitle = function()
@@ -215,7 +256,8 @@ showLineup = function(back)
 				function()
 					if not e then return end
 					local cat = Data.Cats[e[1]]
-					e[2] = (e[2] % #cat.f) + 1
+					-- only the forms you have unlocked (true / ultra forms: evolve them on the Upgrade screen)
+					e[2] = (e[2] % UpgradeScreen.unlockedForm(state, cat, e[1])) + 1
 					renderSlots()
 				end)
 		end
@@ -224,6 +266,11 @@ showLineup = function(back)
 
 	UI.button({ Text = "Remove from slot", Position = UDim2.new(0.44, 0, 0.37, 0), Size = UDim2.new(0.2, 0, 0.065, 0),
 		BackgroundColor3 = C.panel, Parent = root }, function() state.lineup[state.selectedSlot] = nil; renderSlots() end)
+	UI.button({ Text = "Upgrade / Evolve", Position = UDim2.new(0.66, 0, 0.37, 0), Size = UDim2.new(0.22, 0, 0.065, 0),
+		Parent = root }, function()
+			local e = state.lineup[state.selectedSlot]
+			if e then showUpgrade(e[1], function() showLineup(back) end, e) end
+		end)
 	local search = make("TextBox", { PlaceholderText = "Search cats (e.g. Bahamut, Jamiera, Tank)", Text = "",
 		Font = UI.Font, TextScaled = true, ClearTextOnFocus = false, BackgroundColor3 = C.panel,
 		Position = UDim2.new(0.02, 0, 0.37, 0), Size = UDim2.new(0.4, 0, 0.065, 0), Parent = root }, { UI.corner(0.2), UI.stroke(2) })
@@ -279,21 +326,36 @@ startBattle = function(ci, mi, si)
 	local lineup = {}
 	for i = 1, 10 do
 		local e = state.lineup[i]
-		if e then lineup[#lineup + 1] = { e[1], e[2], state.level } end
+		if e then
+			local cat = Data.Cats[e[1]]
+			local form = cat and math.min(e[2], UpgradeScreen.unlockedForm(state, cat, e[1])) or e[2]
+			lineup[#lineup + 1] = { e[1], form, UpgradeScreen.levelOf(state, Config, e[1]) }
+		end
 	end
 	local battle = Battle.new({ config = Config, data = Data, stage = stage, lineup = lineup })
 	local speed, acc, resultShown = 1, 0, false
 
 	-- layout
-	local topBar = make("Frame", { Size = UDim2.new(1, 0, 0.08, 0), BackgroundColor3 = C.dark, BorderSizePixel = 0, ZIndex = 50, Parent = root })
-	UI.label({ Text = stage.name, Position = UDim2.new(0.01, 0, 0.1, 0), Size = UDim2.new(0.35, 0, 0.8, 0), ZIndex = 51,
+	local topBar = make("Frame", { Size = UDim2.new(1, 0, 0.08, 0), BackgroundColor3 = C.dark, BackgroundTransparency = 0.35,
+		BorderSizePixel = 0, ZIndex = 50, Parent = root })
+	UI.label({ Text = stage.name, Position = UDim2.new(0.2, 0, 0.1, 0), Size = UDim2.new(0.33, 0, 0.8, 0), ZIndex = 51,
 		TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(255, 255, 255), Parent = topBar })
 	local moneyLabel = UI.label({ Position = UDim2.new(0.68, 0, 0.1, 0), Size = UDim2.new(0.31, 0, 0.8, 0), ZIndex = 51,
 		TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = C.accent, Parent = topBar })
+	local function topButton(props, fn)
+		props.BackgroundColor3 = Color3.fromRGB(30, 26, 22)
+		props.BackgroundTransparency = 0.35
+		props.TextColor3 = Color3.fromRGB(255, 255, 255)
+		local b = UI.button(props, fn)
+		for _, st in ipairs(b:GetChildren()) do
+			if st:IsA("UIStroke") then st.Color = Color3.fromRGB(255, 255, 255); st.Transparency = 0.5 end
+		end
+		return b
+	end
 	local pauseBtn = UI.button({ Text = "Pause", Position = UDim2.new(0.39, 0, 0.12, 0), Size = UDim2.new(0.1, 0, 0.76, 0), ZIndex = 51, Parent = topBar })
-	local speedBtn = UI.button({ Text = "x1", Position = UDim2.new(0.5, 0, 0.12, 0), Size = UDim2.new(0.07, 0, 0.76, 0), ZIndex = 51, Parent = topBar })
+	local speedBtn = topButton({ Text = "x1", Position = UDim2.new(0.055, 0, 0.15, 0), Size = UDim2.new(0.05, 0, 0.7, 0), ZIndex = 51, Parent = topBar })
 
-	local field = make("Frame", { Position = UDim2.new(0, 0, 0.08, 0), Size = UDim2.new(1, 0, 0.7, 0), BorderSizePixel = 0,
+	local field = make("Frame", { Position = UDim2.new(0, 0, 0, 0), Size = UDim2.new(1, 0, 1, 0), BorderSizePixel = 0,
 		ClipsDescendants = true, BackgroundColor3 = Color3.new(1, 1, 1), Parent = root })
 	local bgColors = Backgrounds[stage.bg] or Backgrounds[0] or {}
 	local function rgb(t, fallback) return t and Color3.fromRGB(t[1], t[2], t[3]) or fallback end
@@ -309,8 +371,9 @@ startBattle = function(ci, mi, si)
 	local cam = { zoom = math.clamp(Config.CAMERA_START_ZOOM or 0.35, 0, 1), cx = maxWp, W = 1000, H = 600, siz = 1, pos = 0, midh = 600 }
 	local function updateCamera()
 		local abs = field.AbsoluteSize
-		local W, H = abs.X, abs.Y
-		if not W or W < 2 or H < 2 then W, H = 1000, 1000 / UI.FIELD_ASPECT end
+		local W, Hf = abs.X, abs.Y
+		if not W or W < 2 or Hf < 2 then W, Hf = 1000, 1000 * 9 / 16 end
+		local H = Hf * VIEW_FRAC
 		local maxSiz = H / 510
 		local minSiz = math.min(maxSiz, math.max(H / 1530, W / maxWp))
 		local siz = maxSiz * (minSiz / maxSiz) ^ cam.zoom
@@ -320,7 +383,7 @@ startBattle = function(ci, mi, si)
 		-- keep the world point in the middle of the screen fixed, then stay inside the stage
 		local pos = math.clamp(W / 2 - cam.cx * siz, W - maxWp * siz, 0)
 		cam.cx = (W / 2 - pos) / siz
-		cam.W, cam.H, cam.siz, cam.pos, cam.midh = W, H, siz, pos, midh
+		cam.W, cam.H, cam.siz, cam.pos, cam.midh = W, Hf, siz, pos, midh
 	end
 	updateCamera()
 	-- world x (game units) -> field X scale; p -> field scale
@@ -421,28 +484,29 @@ startBattle = function(ci, mi, si)
 	local fx = make("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, ZIndex = 40, Parent = field })
 
 	-- bottom bar
-	local bottom = make("Frame", { Position = UDim2.new(0, 0, 0.78, 0), Size = UDim2.new(1, 0, 0.22, 0), BorderSizePixel = 0,
+	local bottom = make("Frame", { Position = UDim2.new(0, 0, 0.72, 0), Size = UDim2.new(1, 0, 0.28, 0), BorderSizePixel = 0,
 		BackgroundColor3 = Color3.fromRGB(92, 64, 44), Parent = root })
-	local workerBtn = UI.button({ Position = UDim2.new(0.01, 0, 0.1, 0), Size = UDim2.new(0.14, 0, 0.8, 0), Parent = bottom },
+	-- button sizes keep the original pictures' shapes (worker 194 x 121, cannon 194 x 130 px)
+	local workerBtn = UI.button({ Position = UDim2.new(0.006, 0, 0.27, 0), Size = UDim2.new(0.18, 0, 0.71, 0), Parent = bottom },
 		function() battle:upgradeWallet() end)
-	local cannonBtn = UI.button({ Position = UDim2.new(0.85, 0, 0.1, 0), Size = UDim2.new(0.14, 0, 0.8, 0), Text = "", Parent = bottom },
+	local cannonBtn = UI.button({ Position = UDim2.new(0.814, 0, 0.21, 0), Size = UDim2.new(0.18, 0, 0.77, 0), Text = "", Parent = bottom },
 		function() battle:fireCannon() end)
 	local cannonFill = make("Frame", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 0, 1, 0), Size = UDim2.new(0, 0, 0.18, 0),
 		BackgroundColor3 = C.blue, BorderSizePixel = 0, Parent = cannonBtn }, { UI.corner(0.3) })
 	local cannonLabel = UI.label({ Size = UDim2.new(1, 0, 0.78, 0), Text = "CAT CANNON", Parent = cannonBtn })
 
-	local slotsFrame = make("Frame", { BackgroundTransparency = 1, Position = UDim2.new(0.16, 0, 0.05, 0), Size = UDim2.new(0.68, 0, 0.9, 0), Parent = bottom })
+	local slotsFrame = make("Frame", { BackgroundTransparency = 1, Position = UDim2.new(0.195, 0, 0.03, 0), Size = UDim2.new(0.61, 0, 0.95, 0), Parent = bottom })
 	make("UIGridLayout", { CellSize = UDim2.new(0.19, 0, 0.47, 0), CellPadding = UDim2.new(0.0125, 0, 0.06, 0),
 		SortOrder = Enum.SortOrder.LayoutOrder, Parent = slotsFrame })
 	local slotUI = {}
 	for i, slot in ipairs(battle.slots) do
 		local b = UI.button({ LayoutOrder = i, Text = "", Parent = slotsFrame }, function() battle:deploy(i) end)
 		local nameLabel = UI.label({ Text = slot.name, Size = UDim2.new(1, 0, 0.62, 0), Parent = b })
-		UI.label({ Text = slot.cost .. "c", Position = UDim2.new(0, 0, 0.62, 0), Size = UDim2.new(1, 0, 0.38, 0),
+		local costLabel = UI.label({ Text = slot.cost .. "c", Position = UDim2.new(0, 0, 0.62, 0), Size = UDim2.new(1, 0, 0.38, 0),
 			TextXAlignment = Enum.TextXAlignment.Right, Parent = b })
 		local cd = make("Frame", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 0, 1, 0), Size = UDim2.new(1, 0, 0, 0),
 			BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0.45, BorderSizePixel = 0, ZIndex = 3, Parent = b })
-		slotUI[i] = { button = b, cd = cd, nameLabel = nameLabel }
+		slotUI[i] = { button = b, cd = cd, nameLabel = nameLabel, costLabel = costLabel }
 	end
 	-- once the art is loaded, show each cat's real deploy icon on its button
 	local function addSlotIcons()
@@ -458,6 +522,127 @@ startBattle = function(ci, mi, si)
 				if ui.nameLabel then ui.nameLabel.Visible = false end
 			end
 		end
+	end
+
+	-- the original's battle buttons and picture fonts (img002 / img001), once their sheets are loaded
+	local hud = nil
+	local function plain(b)
+		b.BackgroundTransparency = 1
+		b.TextTransparency = 1      -- (the text stays for keyboard / test lookups, but only the picture shows)
+		b.AutoButtonColor = false
+		for _, c in ipairs(b:GetChildren()) do
+			if c:IsA("UIStroke") or c:IsA("UIPadding") or c:IsA("UICorner") then c:Destroy() end
+		end
+	end
+	local function addHudArt()
+		local ub, un = Sheet.get("ubattle"), Sheet.get("unum")
+		if not ub or not un or hud then return end
+		hud = { ub = ub, un = un }
+		bottom.BackgroundTransparency = 1
+		topBar.BackgroundTransparency = 1
+		for _, c in ipairs(topBar:GetChildren()) do
+			if c:IsA("TextLabel") then c.Visible = false end
+		end
+		-- digits: big money font (0-9, "/" 10, cent 11), small (35-44, cent 45), Level word 13 + digits 14-23,
+		-- castle HP (57-66, "/" 67), "Max" 81
+		local big, small, lvl, castle = { ["/"] = 10, c = 11 }, { c = 45, M = 81 }, { L = 13 }, { ["/"] = 67 }
+		for d = 0, 9 do
+			big[tostring(d)] = d; small[tostring(d)] = 35 + d; lvl[tostring(d)] = 14 + d; castle[tostring(d)] = 57 + d
+		end
+		hud.castleChars = castle
+		hud.money = Sheet.text(topBar, un, big, { Position = UDim2.new(0.55, 0, 0.12, 0), Size = UDim2.new(0.44, 0, 0.88, 0), align = "right", ZIndex = 52 })
+		-- worker cat
+		plain(workerBtn)
+		hud.worker = Sheet.image(ub, 6, { Size = UDim2.new(1, 0, 1, 0), ZIndex = 2, Parent = workerBtn })
+		hud.workerLevel = Sheet.text(workerBtn, un, lvl, { Position = UDim2.new(0.02, 0, -0.27, 0), Size = UDim2.new(0.96, 0, 0.22, 0), ZIndex = 3 })
+		hud.workerCost = Sheet.text(workerBtn, un, small, { Position = UDim2.new(0.3, 0, 0.7, 0), Size = UDim2.new(0.62, 0, 0.21, 0), align = "right", ZIndex = 3 })
+		-- cat cannon: grey button, the coloured one revealed from the bottom in 10 % strips as it charges
+		plain(cannonBtn)
+		cannonFill.Visible = false
+		cannonLabel.Visible = false
+		hud.cannonOff = Sheet.image(ub, 8, { Size = UDim2.new(1, 0, 1, 0), ZIndex = 2, Parent = cannonBtn })
+		hud.strips = {}
+		local _, topY = ub.meta.cuts[20 * 4 + 1], ub.meta.cuts[20 * 4 + 2]
+		local fullH = ub.meta.cuts[8 * 4 + 4]
+		for k = 1, 10 do
+			local cut = 10 + k
+			local cy, ch = ub.meta.cuts[cut * 4 + 2], ub.meta.cuts[cut * 4 + 4]
+			hud.strips[k] = Sheet.image(ub, cut, { Position = UDim2.new(0, 0, (cy - topY) / fullH, 0), Size = UDim2.new(1, 0, ch / fullH, 0),
+				ZIndex = 3, Visible = false, Parent = cannonBtn })
+		end
+		hud.cannonBlink = Sheet.image(ub, 7, { Size = UDim2.new(1, 0, 1, 0), ZIndex = 4, Visible = false, Parent = cannonBtn })
+		local fw, fh = Sheet.size(ub, 9)
+		local cw, chh = Sheet.size(ub, 8)
+		hud.fire = Sheet.image(ub, 9, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.66, 0),
+			Size = UDim2.new(fw / cw, 0, fh / chh, 0), ZIndex = 5, Visible = false, Parent = cannonBtn })
+		-- pause button
+		plain(pauseBtn)
+		pauseBtn.Position = UDim2.new(0.006, 0, 0.1, 0)
+		pauseBtn.Size = UDim2.new(0.0405, 0, 0.9, 0)
+		Sheet.image(ub, 2, { Size = UDim2.new(1, 0, 1, 0), ZIndex = 52, Parent = pauseBtn })
+		-- speed: the original's "SPEED UP" battle item button (grey when off, green at x2 / x4)
+		if Sheet.has(ub, 27) and Sheet.has(ub, 33) then
+			plain(speedBtn)
+			speedBtn.Position = UDim2.new(0.052, 0, 0.1, 0)
+			speedBtn.Size = UDim2.new(0.0405, 0, 0.9, 0)
+			hud.speed = Sheet.image(ub, speed > 1 and 27 or 33, { Size = UDim2.new(1, 0, 1, 0), ZIndex = 52, Parent = speedBtn })
+			hud.speedTag = UI.label({ Text = speed > 1 and ("x" .. speed) or "", AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1.05, 0, 1.05, 0),
+				Size = UDim2.new(0.6, 0, 0.42, 0), TextColor3 = Color3.fromRGB(255, 240, 80), TextStrokeTransparency = 0, ZIndex = 53, Parent = speedBtn })
+		end
+		-- deploy slots: the icon itself is the button, cost in the small money font
+		for i, slot in ipairs(battle.slots) do
+			local ui = slotUI[i]
+			plain(ui.button)
+			if ui.costLabel then ui.costLabel.Visible = false end
+			ui.cost = Sheet.text(ui.button, un, small, { Position = UDim2.new(0.1, 0, 0.66, 0), Size = UDim2.new(0.8, 0, 0.24, 0), align = "right", ZIndex = 4 })
+			ui.cost:set(slot.cost .. "c")
+			ui.cd.BackgroundColor3 = Color3.fromRGB(255, 214, 0)
+			ui.cd.BackgroundTransparency = 0
+			ui.cdBack = make("Frame", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 0.99, 0), Size = UDim2.new(0.74, 0, 0.07, 0),
+				BackgroundColor3 = Color3.fromRGB(40, 30, 20), BorderSizePixel = 0, ZIndex = 3, Visible = false, Parent = ui.button })
+			ui.cd.Parent = ui.cdBack
+			ui.cd.ZIndex = 4
+		end
+	end
+	local function updateHud(frame)
+		if not hud then return false end
+		local ub = hud.ub
+		local blink = math.floor(frame / 6) % 2 == 0
+		hud.money:set(math.floor(battle.money) .. "/" .. battle:walletMax() .. "c")
+		local cost = battle:walletUpgradeCost()
+		local canUp = cost and battle.money >= cost
+		Sheet.set(hud.worker, ub, canUp and (blink and 24 or 6) or 5)
+		hud.workerLevel:set("L" .. battle.walletLevel)
+		hud.workerCost:set(cost and (cost .. "c") or "M")
+		local charge = battle.cannon / Config.CANNON_CHARGE_FRAMES
+		local ready = battle:cannonReady()
+		local shown = ready and 10 or math.floor(charge * 10)
+		for k = 1, 10 do hud.strips[k].Visible = k <= shown end   -- strip 1 = the bottom 10 %
+		hud.cannonBlink.Visible = ready and blink
+		hud.fire.Visible = ready
+		if ready then Sheet.set(hud.fire, ub, blink and 10 or 9) end
+		for i, s in ipairs(battle.slots) do
+			local ui = slotUI[i]
+			local ok = s.cooldown <= 0 and battle.money >= s.cost
+			if ui.icon then ui.icon.ImageColor3 = ok and Color3.new(1, 1, 1) or Color3.fromRGB(110, 110, 110) end
+			ui.cdBack.Visible = s.cooldown > 0
+			ui.cd.AnchorPoint = Vector2.new(0, 0)
+			ui.cd.Position = UDim2.new(0, 0, 0, 0)
+			ui.cd.Size = UDim2.new(1 - s.cooldown / s.recharge, 0, 1, 0)
+		end
+		for _, bv in ipairs({ catBaseV, enemyBaseV }) do
+			if bv then
+				if not bv.hpText then
+					bv.label.Visible = false
+					bv.hpText = Sheet.text(bv.frame, hud.un, hud.castleChars, { AnchorPoint = Vector2.new(0.5, 1),
+						Position = UDim2.new(0.5, 0, -0.02, 0), Size = UDim2.new(3, 0, 0.075, 0), align = "center", ZIndex = 8 })
+					bv.hpText.holder.Visible = Config.SHOW_BASE_HP ~= false
+				end
+				local base = bv.cat and battle.catBase or battle.enemyBase
+				bv.hpText:set(math.floor(base.hp) .. "/" .. math.floor(base.maxHp))
+			end
+		end
+		return true
 	end
 
 	-- pause overlay
@@ -478,15 +663,14 @@ startBattle = function(ci, mi, si)
 	speedBtn.Activated:Connect(function()
 		speed = (speed == 1) and 2 or ((speed == 2) and 4 or 1)
 		speedBtn.Text = "x" .. speed
+		if hud and hud.speed then
+			Sheet.set(hud.speed, hud.ub, speed > 1 and 27 or 33)
+			hud.speedTag.Text = speed > 1 and ("x" .. speed) or ""
+		end
 	end)
 
 	-- effects
 	local effects = {}
-	local function banner(text, color)
-		local l = UI.label({ Text = text, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.35, 0),
-			Size = UDim2.new(0.6, 0, 0.18, 0), TextColor3 = color, TextStrokeTransparency = 0, ZIndex = 41, Parent = fx })
-		effects[#effects + 1] = { inst = l, life = 45, kind = "banner" }
-	end
 	local shake = 0
 	local popups = 0
 	local PROC_COLORS = {
@@ -497,32 +681,58 @@ startBattle = function(ci, mi, si)
 		WARP = Color3.fromRGB(120, 255, 200), SAVAGE = Color3.fromRGB(255, 80, 80), DODGE = Color3.fromRGB(230, 230, 230),
 		SURVIVE = Color3.fromRGB(255, 240, 160), REVIVE = Color3.fromRGB(190, 110, 220), TOXIC = Color3.fromRGB(150, 230, 90),
 	}
-	-- battle.effects (waves, surges) -> frames
-	local effectFrames = {}
-	local function renderEffects()
-		local seen = {}
-		for _, e in ipairs(battle.effects) do
-			seen[e] = true
-			local f = effectFrames[e]
-			if not f then
-				local surge = e.kind == "surge" or e.kind == "minisurge"
-				local color = surge and Color3.fromRGB(255, 110, 40) or Color3.fromRGB(150, 225, 255)
-				if e.side == "enemy" then color = surge and Color3.fromRGB(200, 60, 200) or Color3.fromRGB(255, 120, 150) end
-				f = make("Frame", { AnchorPoint = Vector2.new(0, 1), BackgroundColor3 = color, BorderSizePixel = 0, ZIndex = 39, Parent = fx },
-					{ UI.corner(surge and 0.3 or 0.6) })
-				effectFrames[e] = f
-			end
-			local surge = e.kind == "surge" or e.kind == "minisurge"
-			local x1, x2 = worldX(e.x1), worldX(e.x2)
-			local hp = surge and 120 or ((e.kind == "miniwave") and 40 or 70)
-			f.Position = UDim2.new(x1, 0, groundY(9), 0)
-			f.Size = UDim2.new(math.max(0, x2 - x1), 0, pY(hp), 0)
-			f.BackgroundTransparency = 0.35 + 0.65 * (1 - e.t / e.life)
-		end
-		for e, f in pairs(effectFrames) do
-			if not seen[e] then f:Destroy(); effectFrames[e] = nil end
-		end
+	-- the original's own effect animations (Effects.lua): waves, surges, hit sparks, souls, the cannon...
+	local fxPlayer = Effects.new(fx, { worldX = worldX, groundY = groundY, pX = pX, pY = pY })
+	local MAX_FX = 90
+	local function spawnFx(key, opts)
+		if fxPlayer:count() >= MAX_FX then return nil end
+		return fxPlayer:spawn(key, opts)
 	end
+	-- "_e" = the enemy-side version of an effect, when the original has one
+	local function sideKey(key, u)
+		if u and u.side == "enemy" and SpriteAtlas.get(key .. "_e") then return key .. "_e" end
+		return key
+	end
+	-- battle.effects (waves, surges) -> their animations, started once per effect
+	local startedFx = setmetatable({}, { __mode = "k" })
+	local function renderEffects()
+		for _, e in ipairs(battle.effects) do
+			if not startedFx[e] then
+				startedFx[e] = true
+				local enemy = e.side == "enemy"
+				if e.kind == "wave" or e.kind == "miniwave" then
+					local key = ((e.kind == "miniwave") and "fmwave" or "fwave") .. (enemy and "_e" or "")
+					-- one wave segment every 200 units, each starting 3 frames after the previous (BCU ContWave)
+					for i = 0, (e.n or 1) - 1 do
+						spawnFx(key, { x = (e.x0 or e.x1) + (e.dir or -1) * 200 * i, layer = 9, dx = -28, delay = 3 * i, z = 3 })
+					end
+				elseif e.kind == "surge" or e.kind == "minisurge" then
+					local key = ((e.kind == "minisurge") and "fmvolc" or "fvolc") .. (enemy and "_e" or "")
+					local entry = SpriteAtlas.get(key)
+					if entry and entry.model then
+						local l1, l3 = Anim.length(entry.model, 1), Anim.length(entry.model, 3)
+						spawnFx(key, { x = e.x, layer = 9, z = 3,
+							phases = { { 1, l1 }, { 2, math.max(1, (e.life or 60) - l1 - l3) }, { 3, l3 } } })
+					end
+				end
+			end
+		end
+		fxPlayer:update(battle.frame)
+	end
+
+	-- status effects that stay on a unit while they last
+	local STATUS_FX = {
+		FREEZE = { "fstop", function(u) return u.frozen > 0 end },
+		SLOW = { "fslow", function(u) return u.slowed > 0 end },
+		WEAKEN = { "fdown", function(u) return u.weakened > 0 end },
+		CURSE = { "fcurse", function(u) return u.cursed > 0 end },
+	}
+	-- one-shot effects for the other abilities
+	local PROC_FX = {
+		TOXIC = { "fpoison" }, SAVAGE = { "fsatk" }, DODGE = { "finv" }, IMMUNE = { "fimu" }, STRENGTHEN = { "fup" },
+		WARP = { "fwarp", 1 }, DOWN = { "fzombie", 1 }, REVIVE = { "fzombie", 2 }, BREAK = { "fbarrier", 3 },
+	}
+	local activeStatus = {}
 
 	local visuals = {}
 	local function processEvents()
@@ -531,26 +741,80 @@ startBattle = function(ci, mi, si)
 			if k == "spawn" then
 				local v = Sprites.create(u, unitsLayer, Config, { sx = pX, sy = pY })
 				visuals[u.id] = v
+				if u.barrier and u.barrier > 0 then
+					spawnFx("fbarrier", { follow = u, anim = 1, loop = true, z = 6,
+						alive = function() return u.barrier > 0 and visuals[u.id] ~= nil end })
+				end
 			elseif k == "hit" then
+				-- (the original has no hit flash: the hit spark comes from the "impact" event)
+			elseif k == "impact" then
+				-- the spark the original draws where an attack lands
+				local info = ev.b or {}
+				if info.crit then
+					spawnFx("fcrit", { x = u.x, layer = u.layer, dy = -60, z = 8 })
+				elseif info.metal then
+					spawnFx("fmetal", { x = u.x, layer = u.layer, dy = -60, z = 8 })
+				end
+				spawnFx(info.ld and "fwsmoke" or "fsmoke", { x = u.x + 25 + math.random() * 50, layer = u.layer,
+					dy = -75, scale = 1.2, z = 4 + math.random(0, 3) })
+			elseif k == "soul" then
 				local v = visuals[u.id]
-				if v then v.flash = 4 end
+				if u.soul and u.soul >= 0 and SpriteAtlas.get("fsoul" .. u.soul) then
+					spawnFx("fsoul" .. u.soul, { x = u.x, layer = u.layer, z = 7 })
+					if v then v.hideDead = true end
+				end
 			elseif k == "remove" then
 				local v = visuals[u.id]
 				if v then v.root:Destroy(); visuals[u.id] = nil end
 			elseif k == "boss" then
-				banner("BOSS!", C.red); shake = 20
+				spawnFx("fshock", { x = 700, layer = 9, z = 9 })
+				shake = 20
 			elseif k == "cannon" then
-				local beam = make("Frame", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(worldX(ev.a), 0, groundY(9), 0),
-					Size = UDim2.new(worldX(battle.catBase.x) - worldX(ev.a), 0, pY(90), 0), BackgroundColor3 = Color3.fromRGB(255, 255, 210),
-					BackgroundTransparency = 0.1, BorderSizePixel = 0, ZIndex = 41, Parent = fx }, { UI.corner(0.5) })
-				effects[#effects + 1] = { inst = beam, life = 20, kind = "fade" }
+				-- the Cat Cannon's real beam (castle/001 BASE) sweeping from the base, then blasts (ATK) along the ground
+				local from, reach = battle.catBase.x, ev.a
+				-- fired from the cannon's mouth on the base (BCU: cany = -134 p); the beam's tip moves
+				-- ~122 art px per frame, so it is cut off once it has swept the cannon's range
+				local len = (from - reach) * RATIO          -- in p
+				local life = math.ceil(len / (122 * Anim.ART)) + 3
+				spawnFx("fcannon", { x = from, layer = 0, dy = -134, life = life, z = 12 })
+				local x = from - 132.5
+				while x > reach - 200 do
+					spawnFx("fcannonhit", { x = x, layer = 5, scale = 1.6, z = 11, delay = math.floor(14 * (from - x) / (from - reach)) })
+					x = x - 400
+				end
 				shake = 8
 			elseif k == "basehit" then
 				local bv = (u == "enemy") and enemyBaseV or catBaseV
-				if bv then bv.shake = 4 end
+				if bv then
+					bv.shake = 4
+					if battle.frame % 3 == 0 then
+						local bx = (u == "enemy") and battle.enemyBase.x or battle.catBase.x
+						spawnFx("fsmoke", { x = bx + ((u == "enemy") and -1 or 1) * math.random() * 250, layer = 0,
+							dy = -60 - math.random() * 150, scale = 1.2, z = 4 })
+					end
+				end
 			elseif k == "wallet" then
-				banner("Worker Cat Lv " .. ev.a, C.accent)
-			elseif k == "proc" and Config.SHOW_ABILITY_TEXT and popups < 14 then
+				-- (level shown on the Worker Cat button)
+			end
+			if k == "proc" and visuals[u.id] then
+				local sfx, pfx = STATUS_FX[ev.b], PROC_FX[ev.b]
+				if sfx then
+					local tag = u.id .. ev.b
+					if not activeStatus[tag] then
+						local test = sfx[2]
+						local e = spawnFx(sideKey(sfx[1], u), { follow = u, loop = true, scale = 0.94, z = 6,
+							alive = function()
+								local ok = visuals[u.id] ~= nil and u.state ~= "dead" and test(u)
+								if not ok then activeStatus[tag] = nil end
+								return ok
+							end })
+						if e then activeStatus[tag] = true end
+					end
+				elseif pfx then
+					spawnFx(sideKey(pfx[1], u), { follow = u, anim = pfx[2] or 1, scale = 0.94, z = 6 })
+				end
+			end
+			if k == "proc" and Config.SHOW_ABILITY_TEXT and popups < 14 then
 				local v = visuals[u.id]
 				if v and v.root.Parent then
 					popups = popups + 1
@@ -589,7 +853,7 @@ startBattle = function(ci, mi, si)
 		enemyBaseLabel.Text = UI.formatNumber(battle.enemyBase.hp) .. " / " .. UI.formatNumber(battle.enemyBase.maxHp)
 		moneyLabel.Text = math.floor(battle.money) .. " / " .. battle:walletMax() .. " c"
 
-		for i, s in ipairs(battle.slots) do
+		if not updateHud(frame) then for i, s in ipairs(battle.slots) do
 			local ui = slotUI[i]
 			local ready = s.cooldown <= 0 and battle.money >= s.cost
 			ui.button.BackgroundColor3 = ready and C.accent or C.grey
@@ -602,6 +866,7 @@ startBattle = function(ci, mi, si)
 		cannonFill.Size = UDim2.new(charge, 0, 0.18, 0)
 		cannonLabel.Text = battle:cannonReady() and "FIRE!" or "CAT CANNON"
 		cannonBtn.BackgroundColor3 = battle:cannonReady() and C.accent or C.grey
+		end
 
 		for i = #effects, 1, -1 do
 			local e = effects[i]
@@ -618,31 +883,102 @@ startBattle = function(ci, mi, si)
 		end
 		if shake > 0 then
 			shake = shake - 1
-			field.Position = UDim2.new((math.random() - 0.5) * 0.01 * shake / 10, 0, 0.08, 0)
+			field.Position = UDim2.new((math.random() - 0.5) * 0.01 * shake / 10, 0, 0, 0)
 		else
-			field.Position = UDim2.new(0, 0, 0.08, 0)
+			field.Position = UDim2.new(0, 0, 0, 0)
 		end
 	end
 
+	-- the result screen: the original's "Victory!" / "Defeat..." (img004), "Gained XP!!" and windows
 	local function showResult()
 		local win = battle.result == "win"
-		local panel = UI.panel({ AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.45, 0), Size = UDim2.new(0.42, 0, 0.5, 0), ZIndex = 90, Parent = root })
-		UI.label({ Text = win and "VICTORY!" or "DEFEAT...", Size = UDim2.new(1, 0, 0.3, 0), ZIndex = 91,
-			TextColor3 = win and C.green or C.red, Parent = panel })
+		local res, up, uxp, btn = Sheet.get("uresult"), Sheet.get("upower"), Sheet.get("uxp"), Sheet.get("ubtn")
+		local U = UpgradeScreen.ui
+		local overlay = make("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = Color3.new(0, 0, 0),
+			BackgroundTransparency = 0.45, BorderSizePixel = 0, ZIndex = 88, Parent = root })
+		local titleCut = win and 0 or 3
+		local title = UI.label({ Text = win and "VICTORY!" or "DEFEAT...", AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.new(0.5, 0, 0.2, 0), Size = UDim2.new(0.6, 0, 0.2, 0), ZIndex = 91,
+			TextColor3 = win and C.green or C.red, TextStrokeTransparency = 0, Parent = overlay })
+		if Sheet.has(res, titleCut) then
+			title.TextTransparency, title.TextStrokeTransparency = 1, 1
+			local w, h = Sheet.size(res, titleCut)
+			local img = Sheet.image(res, titleCut, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0),
+				SizeConstraint = Enum.SizeConstraint.RelativeYY, Size = UDim2.new(1.4 * w / h, 0, 1.4, 0), ZIndex = 92, Parent = title })
+			-- drops in big and settles, like the original
+			task.spawn(function()
+				for k = 1, 8 do
+					local s = 1 + (8 - k) * 0.12
+					img.Size = UDim2.new(s * w / h, 0, s, 0)
+					task.wait(1 / 30)
+				end
+			end)
+		end
+		-- rewards: XP and Catfruit (spent on the Upgrade / Evolve screen)
+		local xp, got = 0, 0
+		if win then
+			xp = math.floor((stage.xp or 100) * (Config.XP_REWARD_SCALE or 1))
+			state.xp = state.xp + xp
+			local needed = {}
+			for _, slot in ipairs(battle.slots) do
+				local cat = Data.Cats[slot.catId]
+				local nextForm = cat and UpgradeScreen.evolveStatus(state, Config, Data, slot.catId)
+				local ev = nextForm and UpgradeScreen.evolveData(cat, nextForm)
+				for _, m in ipairs(ev and ev[3] or {}) do needed[#needed + 1] = m[1] end
+			end
+			for _ = 1, (Config.CATFRUIT_DROPS or 0) do
+				if #needed > 0 then
+					local fid = needed[math.random(1, #needed)]
+					state.fruit[fid] = state.fruit[fid] + 1
+					got = got + 1
+				end
+			end
+		end
+		local box
+		if up then
+			box = U.window(overlay, up, { Position = UDim2.new(0.27, 0, 0.36, 0), Size = UDim2.new(0.46, 0, 0.5, 0), ZIndex = 89, cornerScale = 0.2 })
+		else
+			box = UI.panel({ Position = UDim2.new(0.27, 0, 0.36, 0), Size = UDim2.new(0.46, 0, 0.5, 0), ZIndex = 89, Parent = overlay })
+		end
 		local secs = math.floor(battle.frame / Config.FPS)
-		UI.label({ Text = string.format("%s  -  %d:%02d", stage.name, math.floor(secs / 60), secs % 60),
-			Position = UDim2.new(0, 0, 0.3, 0), Size = UDim2.new(1, 0, 0.12, 0), ZIndex = 91, Parent = panel })
+		UI.label({ Text = string.format("%s   %d:%02d", stage.name, math.floor(secs / 60), secs % 60),
+			Position = UDim2.new(0.08, 0, 0.06, 0), Size = UDim2.new(0.84, 0, 0.12, 0), ZIndex = 93, TextColor3 = Color3.new(1, 1, 1),
+			TextStrokeTransparency = 0.3, Parent = box })
+		if win then
+			-- "Gained XP!!" + the XP in the original's digits
+			local row = make("Frame", { BackgroundTransparency = 1, Position = UDim2.new(0.06, 0, 0.22, 0), Size = UDim2.new(0.88, 0, 0.17, 0), ZIndex = 93, Parent = box })
+			local rewardText = "+" .. UI.formatNumber(xp) .. " XP" .. ((got > 0) and ("   +" .. got .. " Catfruit") or "")
+			if Sheet.has(res, 1) and Sheet.has(res, 2) and uxp then
+				U.pic(row, res, 1, 0, 0, 1, { ZIndex = 94 })
+				U.pic(row, res, 2, 0.24, 0, 0.9, { ZIndex = 94 })
+				local digits = Sheet.text(row, uxp, 0, { Position = UDim2.new(0.5, 0, 0.15, 0), Size = UDim2.new(0.5, 0, 0.75, 0), align = "right", ZIndex = 94 })
+				digits:set(tostring(xp))
+				rewardText = (got > 0) and ("+" .. got .. " Catfruit") or ""
+			end
+			UI.label({ Text = rewardText, Position = UDim2.new(0.06, 0, 0.41, 0), Size = UDim2.new(0.88, 0, 0.1, 0), ZIndex = 93,
+				TextColor3 = Color3.fromRGB(255, 230, 120), TextStrokeTransparency = 0.3, Parent = box })
+		end
+		-- buttons: the original's long button (img006 cut 0) with the label written on it
+		local function longButton(text, x, y, w, h, onClick)
+			if not btn then
+				return UI.button({ Text = text, Position = UDim2.new(x, 0, y, 0), Size = UDim2.new(w, 0, h, 0), ZIndex = 93, Parent = box }, onClick)
+			end
+			local b = make("TextButton", { BackgroundTransparency = 1, Text = text, TextTransparency = 1, Position = UDim2.new(x, 0, y, 0),
+				Size = UDim2.new(w, 0, h, 0), ZIndex = 93, Name = text, Parent = box })
+			Sheet.image(btn, 0, { Size = UDim2.new(1, 0, 1, 0), ZIndex = 93, Parent = b })
+			UI.label({ Text = text, Position = UDim2.new(0.08, 0, 0.18, 0), Size = UDim2.new(0.84, 0, 0.64, 0), ZIndex = 94,
+				TextColor3 = Color3.new(1, 1, 1), TextStrokeTransparency = 0, Parent = b })
+			b.Activated:Connect(onClick)
+			return b
+		end
 		local nextSi, nextMi = si + 1, mi
 		if not map.stages[nextSi] then nextSi, nextMi = 1, mi + 1 end
 		local hasNext = chapter.maps[nextMi] ~= nil
 		if win and hasNext then
-			UI.button({ Text = "Next Stage", Position = UDim2.new(0.08, 0, 0.5, 0), Size = UDim2.new(0.84, 0, 0.16, 0), ZIndex = 91, Parent = panel },
-				function() state.map = nextMi; startBattle(ci, nextMi, nextSi) end)
+			longButton("Next Stage", 0.1, 0.53, 0.8, 0.18, function() state.map = nextMi; startBattle(ci, nextMi, nextSi) end)
 		end
-		UI.button({ Text = "Retry", Position = UDim2.new(0.08, 0, 0.7, 0), Size = UDim2.new(0.4, 0, 0.16, 0), ZIndex = 91,
-			BackgroundColor3 = C.panel, Parent = panel }, function() startBattle(ci, mi, si) end)
-		UI.button({ Text = "Stages", Position = UDim2.new(0.52, 0, 0.7, 0), Size = UDim2.new(0.4, 0, 0.16, 0), ZIndex = 91,
-			BackgroundColor3 = C.panel, Parent = panel }, showStageSelect)
+		longButton("Retry", 0.1, 0.75, 0.38, 0.18, function() startBattle(ci, mi, si) end)
+		longButton("Stages", 0.52, 0.75, 0.38, 0.18, showStageSelect)
 	end
 
 	-- load the real art for this battle (lineup cats, stage enemies, both castles)
@@ -656,9 +992,23 @@ startBattle = function(ci, mi, si)
 			keys[#keys + 1] = "c" .. slot.catId .. "_" .. slot.form
 			keys[#keys + 1] = "i" .. slot.catId .. "_" .. slot.form
 		end
-		for _, e in ipairs(stage.e) do
-			if not seen[e[1]] then seen[e[1]] = true; keys[#keys + 1] = "e" .. e[1] end
+		local souls = {}
+		for _, slot in ipairs(battle.slots) do
+			local sd = slot.stats[14]
+			if sd and sd >= 0 then souls[sd] = true end
 		end
+		for _, e in ipairs(stage.e) do
+			if not seen[e[1]] then
+				seen[e[1]] = true
+				keys[#keys + 1] = "e" .. e[1]
+				local en = Data.Enemies[e[1]]
+				if en and en.d and en.d >= 0 then souls[en.d] = true end
+			end
+		end
+		-- the original's effect animations, death souls and battle interface sheets
+		for _, k in ipairs(Effects.KEYS) do keys[#keys + 1] = k end
+		for sd in pairs(souls) do keys[#keys + 1] = "fsoul" .. sd end
+		for _, k in ipairs(HUD_KEYS) do keys[#keys + 1] = k end
 		local ok, err = pcall(SpriteAtlas.load, keys, function(done, total)
 			if total > 0 and loadLabel.Parent then loadLabel.Text = string.format("Loading art %d / %d", done, total) end
 		end)
@@ -669,9 +1019,9 @@ startBattle = function(ci, mi, si)
 			warn("[BattleCats] using placeholder art (" .. tostring(SpriteAtlas.status) .. "). See SETUP-GUIDE: enable 'Allow Mesh / Image APIs'.")
 		end
 		-- the battle always starts, even if a piece of art fails to show
-		for name, fn in pairs({ background = buildBackground, towers = buildBases, icons = addSlotIcons }) do
-			local okStep, errStep = pcall(fn)
-			if not okStep then warn("[BattleCats] could not show " .. name .. " art: " .. tostring(errStep)) end
+		for _, step in ipairs({ { "background", buildBackground }, { "towers", buildBases }, { "icons", addSlotIcons }, { "buttons", addHudArt } }) do
+			local okStep, errStep = pcall(step[2])
+			if not okStep then warn("[BattleCats] could not show " .. step[1] .. " art: " .. tostring(errStep)) end
 		end
 		loadPanel:Destroy()
 		ready = true
@@ -702,7 +1052,6 @@ startBattle = function(ci, mi, si)
 		render()
 		if battle.result and not resultShown then
 			resultShown = true
-			banner(battle.result == "win" and "VICTORY!" or "DEFEAT", battle.result == "win" and C.green or C.red)
 			task.delay(1.2, function() if root.Parent and not battle.closed then showResult() end end)
 		end
 	end)
@@ -714,9 +1063,9 @@ startBattle = function(ci, mi, si)
 	local dragging, lastX = false, 0
 	local function zoomBy(d) cam.zoom = math.clamp(cam.zoom + d, 0, 1) end
 	local function scrollBy(px) cam.cx = cam.cx - px / cam.siz end
-	local zoomIn = UI.button({ Text = "+", Position = UDim2.new(0.58, 0, 0.12, 0), Size = UDim2.new(0.04, 0, 0.76, 0), ZIndex = 51, Parent = topBar },
+	local zoomIn = topButton({ Text = "+", Position = UDim2.new(0.1, 0, 0.15, 0), Size = UDim2.new(0.035, 0, 0.7, 0), ZIndex = 51, Parent = topBar },
 		function() zoomBy(-0.2) end)
-	local zoomOut = UI.button({ Text = "-", Position = UDim2.new(0.625, 0, 0.12, 0), Size = UDim2.new(0.04, 0, 0.76, 0), ZIndex = 51, Parent = topBar },
+	local zoomOut = topButton({ Text = "-", Position = UDim2.new(0.14, 0, 0.15, 0), Size = UDim2.new(0.035, 0, 0.7, 0), ZIndex = 51, Parent = topBar },
 		function() zoomBy(0.2) end)
 	local changedConn = UserInputService.InputChanged:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.MouseWheel then
@@ -756,6 +1105,7 @@ startBattle = function(ci, mi, si)
 		inputConn:Disconnect()
 		changedConn:Disconnect()
 		endedConn:Disconnect()
+		fxPlayer:clear()
 	end
 end
 

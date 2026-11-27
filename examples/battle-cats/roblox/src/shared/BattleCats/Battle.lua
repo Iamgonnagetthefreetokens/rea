@@ -10,8 +10,8 @@ advances one 30 fps game frame. The renderer reads `battle.units`,
 `battle.effects`, `battle.enemyBase`, `battle.catBase`, and drains `battle.events`.
 
 Stat layout (generated Data modules, see bc_roblox.py):
-  cat form = { hp, kb, speed, atk, tba, range, cost, recharge, area, pre, targetTraits, abilities|false, animLen }
-  enemy    = { n = name, s = { hp, kb, speed, atk, tba, range, money, area, pre }, t = traits, ab = abilities|false, al = animLen }
+  cat form = { hp, kb, speed, atk, tba, range, cost, recharge, area, pre, targetTraits, abilities|false, animLen, soul }
+  enemy    = { n = name, s = { hp, kb, speed, atk, tba, range, money, area, pre }, t = traits, ab = abilities|false, al = animLen, d = soul (-1 none) }
   stage .e = { enemyId, count(0=inf), first, respawnMin, respawnMax, baseHpTrigger%, boss, mag%, layerFront, layerBack }
 
 Abilities follow the original game / BCU rules:
@@ -129,18 +129,18 @@ function Battle:roll(chance)
 end
 
 local function alive(u)
-	return u.state ~= "dead" and u.state ~= "revive"
+	return u.state ~= "dead" and u.state ~= "revive" and not u.dying
 end
 
 -- can be hit / targeted
 local function targetable(u)
-	return u.state ~= "dead" and u.state ~= "revive" and u.state ~= "burrow" and u.state ~= "warp"
+	return u.state ~= "dead" and u.state ~= "revive" and u.state ~= "burrow" and u.state ~= "warp" and not u.dying
 end
 
 function Battle:countSide(side)
 	local n = 0
 	for _, u in ipairs(self.units) do
-		if u.side == side and u.state ~= "dead" then n = n + 1 end
+		if u.side == side and u.state ~= "dead" and not u.dying then n = n + 1 end
 	end
 	return n
 end
@@ -212,12 +212,12 @@ function Battle:spawnEnemy(sp)
 		hp = math.max(1, math.floor(s[1] * m)), kb = s[2], speed = s[3], tba = s[5], range = s[6],
 		area = s[8] == 1, al = e.al, ab = ab, traits = e.t,
 		hits = buildHits({ s[4], s[9] }, ab, m),
-	}, { enemyId = sp.enemyId, name = e.n, traits = e.t, boss = sp.boss, money = s[7], layerRange = sp.layer })
+	}, { enemyId = sp.enemyId, name = e.n, traits = e.t, boss = sp.boss, money = s[7], layerRange = sp.layer, soul = e.d })
 	if sp.boss then
 		self:emit("boss", sp.enemyId)
 		for _, u in ipairs(self.units) do
 			if u.side == "cat" and targetable(u) and u.x - self.enemyBase.x < self.cfg.BOSS_SHOCK_RANGE then
-				self:knockback(u)
+				self:knockback(u, "sw")
 			end
 		end
 	end
@@ -236,7 +236,7 @@ function Battle:deploy(slotIndex)
 		hp = math.floor(f[1] * mult), kb = f[2], speed = f[3], tba = f[5], range = f[6],
 		area = f[9] == 1, al = f[13], ab = ab, targets = f[11],
 		hits = buildHits({ f[4], f[10] }, ab, mult),
-	}, { catId = slot.catId, form = slot.form, name = slot.name, traits = f[11] })
+	}, { catId = slot.catId, form = slot.form, name = slot.name, traits = f[11], soul = f[14] })
 	return true
 end
 
@@ -278,10 +278,20 @@ function Battle:fireCannon()
 	return true
 end
 
-function Battle:knockback(u)
-	if not targetable(u) then return end
+-- Knockback types, as in the original (BCU Data.KB_TIME / KB_DIS):
+--   "kb" = knockback ability (165 over 11 frames, ease-out), "hb" = HP-threshold / death knockback
+--   (345 over 23 frames), "sw" = boss shockwave (705 over 47 frames)
+local KB_TYPES = { kb = { 11, 165 }, hb = { 23, 345 }, sw = { 47, 705 } }
+function Battle:knockback(u, kind)
+	if not targetable(u) and not (u.dying and u.state ~= "kb") then return end
+	if u.state == "kb" and kind ~= "sw" and not u.dying then return end
+	local k = KB_TYPES[kind or "hb"] or KB_TYPES.hb
 	u.state = "kb"
-	u.t = self.cfg.KB_FRAMES
+	u.kbType = kind or "hb"
+	u.t = k[1]
+	u.kbDur = k[1]
+	u.kbDis = k[2]
+	u.kbFrom = u.x
 	u.frozen = 0
 	self:emit("kb", u)
 end
@@ -308,7 +318,7 @@ function Battle:damage(u, amount, forceKb, src)
 			u.survived = true
 			u.hp = 1
 			self:emit("proc", u, "SURVIVE")
-			self:knockback(u)
+			self:knockback(u, "hb")
 			return
 		end
 		u.hp = 0
@@ -320,8 +330,11 @@ function Battle:damage(u, amount, forceKb, src)
 			self:emit("proc", u, "DOWN")
 			return
 		end
-		u.state = "dead"
-		u.t = self.cfg.DEATH_FRAMES
+		-- like the original: the unit is knocked back, and only then turns into a soul
+		u.dying = true
+		u.kbTime = nil
+		u.state = "move"
+		self:knockback(u, "hb")
 		if u.side == "enemy" and u.money then
 			local gain = u.money * self.cfg.KILL_MONEY_SCALE
 			if src and src.ab.bounty then gain = gain * 2 end
@@ -338,7 +351,7 @@ function Battle:damage(u, amount, forceKb, src)
 	-- Knockback each time HP crosses a maxHp/kb threshold
 	local step = u.maxHp / u.kb
 	local crossed = math.floor((u.maxHp - u.hp) / step) > math.floor((u.maxHp - before) / step)
-	if crossed or forceKb then self:knockback(u) end
+	if crossed or forceKb then self:knockback(u, "hb") end
 end
 
 function Battle:outgoing(a, atk)
@@ -377,7 +390,7 @@ function Battle:applyProcs(a, t, eff)
 	end
 	if status and ab.kb and not imm.kb and self:roll(ab.kb) then
 		self:emit("proc", t, "KNOCKBACK")
-		self:knockback(t)
+		self:knockback(t, "kb")
 	end
 end
 
@@ -429,6 +442,8 @@ function Battle:strike(a, t, atk, procs, kind)
 		return
 	end
 	if crit then self:emit("proc", t, "CRITICAL") end
+	-- the hit spark the original shows on every landed attack (renderer: smoke / critical / metal)
+	self:emit("impact", t, { crit = crit, metal = metal and not crit, ld = (a.ab.ld ~= nil) or kind == "surge", kind = kind })
 	self:damage(t, math.max(1, math.floor(dmg)), false, a)
 	if procs and targetable(t) then self:applyProcs(a, t, eff) end
 end
@@ -492,7 +507,9 @@ function Battle:spawnWave(u, atk, wave)
 	local a, b = u.x + u.dir * 50, u.x + u.dir * (reach + WAVE_WIDTH / 2)
 	local lo, hi = math.min(a, b), math.max(a, b)
 	local dmg = mini and atk * 0.2 or atk
-	self.effects[#self.effects + 1] = { kind = mini and "miniwave" or "wave", side = u.side, x1 = lo, x2 = hi, t = EFFECT_FRAMES, life = EFFECT_FRAMES }
+	-- x0 / dir / n: where the wave's segments appear (one every 200 units, like the original)
+	self.effects[#self.effects + 1] = { kind = mini and "miniwave" or "wave", side = u.side, x1 = lo, x2 = hi,
+		x0 = u.x + u.dir * (WAVE_REACH - WAVE_STEP), dir = u.dir, n = lv, t = EFFECT_FRAMES, life = EFFECT_FRAMES }
 	self:emit("proc", u, mini and "MINI WAVE" or "WAVE")
 	local list, base = self:collect(u, lo, hi)
 	for _, o in ipairs(list) do self:strike(u, o, dmg, true, "wave") end
@@ -566,10 +583,26 @@ function Battle:updateUnit(u)
 		return
 	end
 	if u.state == "kb" then
-		u.x = u.x - u.dir * (cfg.KB_DISTANCE / cfg.KB_FRAMES)
-		u.x = clamp(u.x, self.enemySpawnX, self.catSpawnX)
+		local dur, dis = u.kbDur or cfg.KB_FRAMES, u.kbDis or cfg.KB_DISTANCE
+		local time = dur - u.t + 1
+		local moved
+		if u.kbType == "kb" then
+			local p = time / dur
+			moved = dis * p * (2 - p)            -- ease-out
+		else
+			moved = dis * time / dur             -- constant speed
+		end
+		u.x = clamp((u.kbFrom or u.x) - u.dir * moved, self.enemySpawnX, self.catSpawnX)
 		u.t = u.t - 1
-		if u.t <= 0 then u.state = "move"; u.t = 0 end
+		if u.t <= 0 then
+			if u.dying then
+				u.state = "dead"
+				u.t = cfg.DEATH_FRAMES
+				self:emit("soul", u)
+			else
+				u.state = "move"; u.t = 0
+			end
+		end
 		return
 	end
 	if u.state == "warp" then

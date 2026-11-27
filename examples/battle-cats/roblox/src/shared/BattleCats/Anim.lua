@@ -212,6 +212,34 @@ local function updateTrack(model, st, t, frame)
 	end
 end
 
+-- Value of a single keyframe track { {frame, value, ease, param}, ... } at `frame`
+-- (same interpolation as a part track: used for the knockback hop curves)
+function Anim.curve(keys, frame)
+	local n = #keys
+	if n == 0 then return 0 end
+	if frame <= keys[1][1] then return keys[1][2] end
+	for i = 1, n - 1 do
+		local k, k2 = keys[i], keys[i + 1]
+		if frame >= k[1] and frame < k2[1] then
+			local ti = (frame - k[1]) / (k2[1] - k[1])
+			local e = k[3]
+			if e == 1 then
+				ti = 0
+			elseif e == 2 then
+				local pw = (k[4] ~= 0) and k[4] or 1
+				if pw >= 0 then ti = 1 - sqrt(math.max(0, 1 - ti ^ pw))
+				else ti = sqrt(math.max(0, 1 - (1 - ti) ^ (-pw))) end
+			elseif e == 4 then
+				if k[4] > 0 then ti = 1 - cos(ti * pi / 2)
+				elseif k[4] < 0 then ti = sin(ti * pi / 2)
+				else ti = (1 - cos(ti * pi)) / 2 end
+			end
+			return k[2] + (k2[2] - k[2]) * ti
+		end
+	end
+	return keys[n][2]
+end
+
 -- MaAnim.update(f, rotate) on a fresh state (stateless evaluation of frame f)
 local function evaluate(model, ai, f, rotate)
 	local st = newState(model)

@@ -101,6 +101,7 @@ python tests/test_battle.py                 # bot plays 9 stages; all 902 stages
 python tests/test_models.py                 # every exported model animates without errors (~90 s)
 python tests/test_anim.py                   # Anim.lua poses vs. the Python reference renderer (/tmp/anim_check.png)
 python tests/render_battle.py               # screenshot of a running battle, laid out like Roblox (/tmp/battle.png)
+python tests/render_upgrade.py              # the Upgrade screen, Catfruit Evolution window and evolve animation (/tmp/upgrade.png)
 python tests/test_client.py                 # real client vs. a mocked Roblox API: every screen, a win, a loss;
                                             # Lua sprite decoder checked byte-for-byte against Python
 python tests/test_client.py --no-editable   # same with EditableImage disabled -> placeholder fallback
@@ -126,6 +127,7 @@ roblox/
   src/client/BattleCatsClient.client.lua     -> StarterPlayerScripts (all screens)
   assets/atlases/*.png                the same atlases as PNG files (generated)
   docs/battle-preview.png             what a battle looks like
+  docs/evolve-preview.png             the Catfruit Evolution window
 ```
 
 ## Simplifications vs. the original

@@ -26,6 +26,12 @@ Config.MAX_CATS_ON_FIELD = 50
 Config.RECHARGE_REDUCTION = 264
 Config.RECHARGE_MIN = 60
 
+-- Upgrade screen / Catfruit Evolution (progress lasts for the play session)
+Config.START_XP = 3000000         -- XP you start with (spent on Upgrade!! and evolving)
+Config.START_CATFRUIT = 5         -- how many of every Catfruit you start with
+Config.XP_REWARD_SCALE = 10       -- XP for winning a stage = the stage's XP value * this
+Config.CATFRUIT_DROPS = 2         -- Catfruit found after each win (biased to what your lineup needs)
+
 -- Wallet ("Worker Cat") levels 1..8
 Config.WALLET = {
 	maxMoney   = { 500, 1000, 1500, 2000, 2500, 3000, 3500, 4000 },
@@ -43,7 +49,7 @@ Config.CANNON_RANGE = 1600        -- reaches this far from the cat base
 Config.KB_DISTANCE = 165
 Config.KB_FRAMES = 11
 Config.BOSS_SHOCK_RANGE = 2400    -- cats within this distance of the enemy base get pushed back
-Config.DEATH_FRAMES = 18
+Config.DEATH_FRAMES = 30           -- the soul animation after a unit dies
 
 -- Enemy base hits make the stage's boss/max-enemy rules apply as in the original
 Config.MAX_ENEMIES_FALLBACK = 20
@@ -51,7 +57,7 @@ Config.MAX_ENEMIES_FALLBACK = 20
 -- Visuals
 Config.UNIT_SCALE = 1             -- size of cats and enemies (1 = original size)
 Config.CAMERA_START_ZOOM = 0.35   -- 0 = zoomed in all the way, 1 = zoomed out all the way
-Config.SHOW_ABILITY_TEXT = true   -- pop-up text for crits, freezes, waves, barriers, ...
+Config.SHOW_ABILITY_TEXT = false  -- extra pop-up words for crits, freezes, ... (the original shows only its effect animations)
 Config.SHOW_BASE_HP = true        -- HP numbers above the two bases
 
 Config.TRAIT_COLORS = {

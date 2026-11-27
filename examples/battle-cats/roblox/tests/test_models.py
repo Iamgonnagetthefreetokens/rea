@@ -14,7 +14,7 @@ Anim=L.execute(pathlib.Path('src/shared/BattleCats/Anim.lua').read_text())
 check=L.eval('''function(Anim, model)
   Anim.prepare(model)
   local bad, frames, maxParts = 0, 0, 0
-  for ai = 1, 4 do
+  for ai = 1, #model.a do
     local n = Anim.length(model, ai)
     local step = math.max(1, math.floor(n / 24))
     local f = 0
@@ -36,11 +36,15 @@ check=L.eval('''function(Anim, model)
   return bad, frames, maxParts
 end''')
 D=zstandard.ZstdDecompressor()
+sys.path.insert(0, '..')
+import bc_roblox_sprites
+def unpack(t):
+    return bc_roblox_sprites.unb85(t) if t.startswith('~') else base64.b64decode(t)
 t0=time.time(); n=0; errs=[]; worst=0; tot_frames=0
 for p in sorted(pathlib.Path('src/server/SpriteData').glob('*.lua')):
     s=p.read_text()
     for key, md in re.findall(r'\["([^"]+)"\]=\{md="([^"]*)"',s):
-        secs=[[float(x) for x in sec.split(',')] if sec else [] for sec in D.decompress(base64.b64decode(md)).decode().split(';')]
+        secs=[[float(x) for x in sec.split(',')] if sec else [] for sec in D.decompress(unpack(md)).decode().split(';')]
         m=L.table_from({'c':L.table_from(secs[0]),'p':L.table_from(secs[1]),'i':L.table_from(secs[2]),
             'cf':L.table_from(secs[3]) if secs[3] else False,'sw':secs[4][0],'sh':secs[4][1],
             'a':L.table_from([L.table_from(a) for a in secs[5:]])})

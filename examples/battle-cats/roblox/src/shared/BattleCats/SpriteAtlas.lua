@@ -10,6 +10,7 @@ onto an EditableImage, so the original art appears with no uploads at all.
 If an atlas was uploaded as a normal image instead, put its id in
 Assets.Atlases[key] = "rbxassetid://..." and that image is used directly.
 
+Text encoding: base85 (strings starting with "~", see bc_roblox_sprites.b85) or base64.
 Atlas payload: u16 width, u16 height (little endian), u8 N, (N + 1) x RGBA
 palette (entry 0 = transparent), then width * height u8 palette indices.
 
@@ -25,7 +26,7 @@ local Anim = require(script.Parent.Anim)
 
 local SpriteAtlas = {}
 
-local MAX_CACHED = 64
+local MAX_CACHED = 160   -- a battle uses ~90 entries (units, icons, castles, effects, interface)
 local BATCH = 6
 
 local cache = {}       -- key -> entry
@@ -54,13 +55,51 @@ local function touch(key)
 	end
 end
 
+-- base85 alphabet: ASCII 33..126 without  "  \  ]  (first 85 of them)
+local B85 = {}
+do
+	local v = 0
+	for c = 33, 126 do
+		if c ~= 34 and c ~= 92 and c ~= 93 and v < 85 then B85[c] = v; v = v + 1 end
+	end
+end
+
+-- Embedded text -> buffer of the compressed bytes
+function SpriteAtlas.unpack(s)
+	if string.byte(s, 1) ~= 126 then
+		return game:GetService("EncodingService"):Base64Decode(buffer.fromstring(s))
+	end
+	local n = #s - 1
+	local full = math.floor(n / 5)
+	local rem = n - full * 5
+	local out = buffer.create(full * 4 + ((rem > 0) and (rem - 1) or 0))
+	local byte, writeu32, writeu8 = string.byte, buffer.writeu32, buffer.writeu8
+	local p = 2
+	for g = 0, full - 1 do
+		local a, b, c, d, e = byte(s, p, p + 4)
+		writeu32(out, g * 4, B85[a] + 85 * (B85[b] + 85 * (B85[c] + 85 * (B85[d] + 85 * B85[e]))))
+		p = p + 5
+	end
+	if rem > 0 then
+		local v, m = 0, 1
+		for i = 0, rem - 1 do
+			v = v + B85[byte(s, p + i)] * m
+			m = m * 85
+		end
+		for i = 0, rem - 2 do
+			writeu8(out, full * 4 + i, v % 256)
+			v = math.floor(v / 256)
+		end
+	end
+	return out
+end
+
 -- Decode an atlas payload. mirror = nil | "x" (mirrored copy to the right) | "y" (mirrored copy below)
 -- | "f" (only the mirrored image)
 -- Returns (width, height, RGBA buffer of the full output image, outW, outH)
 function SpriteAtlas.decode(b64, mirror)
 	local EncodingService = game:GetService("EncodingService")
-	local comp = EncodingService:Base64Decode(buffer.fromstring(b64))
-	local raw = EncodingService:DecompressBuffer(comp, Enum.CompressionAlgorithm.Zstd)
+	local raw = EncodingService:DecompressBuffer(SpriteAtlas.unpack(b64), Enum.CompressionAlgorithm.Zstd)
 	local w = buffer.readu16(raw, 0)
 	local h = buffer.readu16(raw, 2)
 	local n = buffer.readu8(raw, 4)
@@ -118,7 +157,7 @@ end
 -- Unpack a model's animation data (md = zstd + base64 of ";"-separated sections of numbers)
 function SpriteAtlas.decodeModel(md)
 	local EncodingService = game:GetService("EncodingService")
-	local raw = EncodingService:DecompressBuffer(EncodingService:Base64Decode(buffer.fromstring(md)), Enum.CompressionAlgorithm.Zstd)
+	local raw = EncodingService:DecompressBuffer(SpriteAtlas.unpack(md), Enum.CompressionAlgorithm.Zstd)
 	local text = buffer.tostring(raw)
 	local secs = {}
 	for sec in string.gmatch(text .. ";", "([^;]*);") do

@@ -8,6 +8,7 @@
 local UI = require(script.Parent.UI)
 local SpriteAtlas = require(script.Parent.SpriteAtlas)
 local Anim = require(script.Parent.Anim)
+local Effects = require(script.Parent.Effects)
 local make = UI.make
 
 local Sprites = {}
@@ -110,10 +111,14 @@ function Sprites.update(v, u, frame, Config)
 
 	local hop, fade = 0, 0
 	if st == "kb" then
-		hop = 24 * math.sin(math.pi * math.max(0, u.t) / Config.KB_FRAMES)
+		-- the original's knockback hop curves (battle/a/kb_*.maanim), in art px -> p
+		local curve = Effects.HOP[u.kbType or "hb"] or Effects.HOP.hb
+		local elapsed = (u.kbDur or Config.KB_FRAMES) - math.max(0, u.t)
+		hop = -Anim.curve(curve, elapsed) * Anim.ART
 	elseif st == "dead" then
+		-- the original shows only the soul once a unit is dead
 		local p = 1 - u.t / Config.DEATH_FRAMES
-		hop, fade = p * 40, p
+		fade = v.hideDead and 1 or p
 	elseif st == "burrow" then fade = 0.85
 	elseif st == "warp" then fade = 1
 	elseif st == "revive" then fade = 0.5 end

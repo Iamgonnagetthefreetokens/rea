@@ -299,6 +299,8 @@ def build_data(extracted: pathlib.Path, db: pathlib.Path, org: pathlib.Path) -> 
             "t": traits(s, ENEMY_TRAITS) or ["traitless"],
             "ab": enemy_abilities(s) or False,
             "al": al,
+            # death animation (battle/soul/NNN), -1 = none
+            "d": s[54] if len(s) > 54 else -1,
         }
     write_chunked(DATA / "Enemies", "Enemy stats keyed by enemy id (s = hp,kb,speed,atk,tba,range,money,area,pre)", enemies)
 
@@ -324,7 +326,8 @@ def build_data(extracted: pathlib.Path, db: pathlib.Path, org: pathlib.Path) -> 
             al = anim_len(org / "unit" / f"{cid:03d}" / letter / f"{cid:03d}_{letter}02.maanim") or \
                 anim_len(extracted / "ImageDataLocal" / f"{cid:03d}_{letter}02.maanim")
             forms.append([s[0], s[1], s[2], s[3], s[4] * 2, s[5], int(s[6] * 1.5), s[7] * 2,
-                          s[12], s[13], traits(s, CAT_TRAITS), cat_abilities(s) or False, al])
+                          s[12], s[13], traits(s, CAT_TRAITS), cat_abilities(s) or False, al,
+                          s[67] if len(s) > 67 else 0])
             fnames.append(nm)
         if forms:
             b = ints(buy[cid]) if cid < len(buy) else []
@@ -336,6 +339,15 @@ def build_data(extracted: pathlib.Path, db: pathlib.Path, org: pathlib.Path) -> 
                 "ml": _g(b, 50) or 20, "mp": _g(b, 51),
                 "g": (gr or [20] * 20)[:20],
             }
+            # evolution costs (unitbuy.csv, as read by BCU Unit.UnitInfo): true form at level b[25]
+            # for b[27] XP + catfruit (id, count) x5; ultra form at b[26] for b[38] XP + b[39..48]
+            def evo(lv_i, xp_i, fr_i):
+                if len(b) <= fr_i + 9 or b[lv_i] == -1:
+                    return False
+                fruit = [[b[fr_i + 2 * k], b[fr_i + 2 * k + 1]] for k in range(5) if b[fr_i + 2 * k + 1] > 0]
+                return [b[lv_i], b[xp_i], fruit]
+            cats[cid]["tf"] = evo(25, 27, 28)
+            cats[cid]["uf"] = evo(26, 38, 39)
         cid += 1
     write_chunked(DATA / "Cats", "Cat stats keyed by cat id (.n names, .f forms, .r rarity, .xp level costs, .g growth)", cats)
 
