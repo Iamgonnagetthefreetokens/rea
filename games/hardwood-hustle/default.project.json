@@ -1,0 +1,23 @@
+{
+  "name": "HardwoodHustle",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "Hoops": {
+        "$path": "src/shared"
+      }
+    },
+    "ServerScriptService": {
+      "HoopsServer": {
+        "$path": "src/server"
+      }
+    },
+    "StarterPlayer": {
+      "StarterPlayerScripts": {
+        "HoopsClient": {
+          "$path": "src/client"
+        }
+      }
+    }
+  }
+}

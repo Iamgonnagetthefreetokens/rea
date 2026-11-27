@@ -1,0 +1,12 @@
+{
+  "name": "hardwood-hustle-tests",
+  "private": true,
+  "type": "module",
+  "description": "Offline checks for the Hardwood Hustle Roblox game (compiles every Luau file and unit-tests the pure modules).",
+  "scripts": {
+    "test": "node tests/run.mjs"
+  },
+  "devDependencies": {
+    "luau-web": "1.5.1"
+  }
+}
