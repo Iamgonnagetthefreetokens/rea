@@ -76,8 +76,8 @@ function Sprites.create(unit, field, Config, Assets)
 		local h = math.min(Config.SPRITE_MAX_HEIGHT, m.mh * Config.SPRITE_PX * scale)
 		root = make("Frame", {
 			Name = "Unit" .. unit.id, AnchorPoint = Vector2.new(m.ax, m.ay), BackgroundTransparency = 1,
-			Size = UDim2.new(0, 0, h, 0), Parent = field,
-		}, { make("UIAspectRatioConstraint", { AspectRatio = m.mw / m.mh, DominantAxis = Enum.DominantAxis.Height }) })
+			Size = UI.fieldSize(h, m.mw / m.mh), Parent = field,
+		})
 		body = make("ImageLabel", {
 			Name = "Body", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 1, 0),
 			ScaleType = Enum.ScaleType.Stretch, Parent = root,
@@ -89,8 +89,8 @@ function Sprites.create(unit, field, Config, Assets)
 		if asset and asset.w and asset.h and asset.h > 0 then aspect = asset.w / asset.h end
 		root = make("Frame", {
 			Name = "Unit" .. unit.id, AnchorPoint = Vector2.new(0.5, 1), BackgroundTransparency = 1,
-			Size = UDim2.new(0, 0, Config.UNIT_HEIGHT * scale, 0), Parent = field,
-		}, { make("UIAspectRatioConstraint", { AspectRatio = aspect, DominantAxis = Enum.DominantAxis.Height }) })
+			Size = UI.fieldSize(Config.UNIT_HEIGHT * scale, aspect), Parent = field,
+		})
 		if asset then
 			body = make("ImageLabel", {
 				Name = "Body", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 1, 0),

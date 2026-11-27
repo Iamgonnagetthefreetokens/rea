@@ -319,8 +319,7 @@ startBattle = function(ci, mi, si)
 			local m = atlas.meta
 			local h = math.min(0.62, m.mh * Config.SPRITE_PX)
 			local f = make("ImageLabel", { AnchorPoint = Vector2.new(isCat and 0.2 or 0.8, 1), Position = UDim2.new(worldX(base.x), 0, GROUND + 0.02, 0),
-				Size = UDim2.new(0, 0, h, 0), BackgroundTransparency = 1, ZIndex = 5, ScaleType = Enum.ScaleType.Stretch, Parent = field },
-				{ make("UIAspectRatioConstraint", { AspectRatio = m.mw / m.mh }) })
+				Size = UI.fieldSize(h, m.mw / m.mh), BackgroundTransparency = 1, ZIndex = 5, ScaleType = Enum.ScaleType.Stretch, Parent = field })
 			SpriteAtlas.apply(f, atlas)
 			SpriteAtlas.setCell(f, m, 0)
 			local lbl = UI.label({ AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, -0.02, 0), Size = UDim2.new(2.4, 0, 0.12, 0),
@@ -328,9 +327,9 @@ startBattle = function(ci, mi, si)
 			return f, lbl
 		end
 		local f = make("Frame", { AnchorPoint = Vector2.new(isCat and 0 or 1, 1), Position = UDim2.new(worldX(base.x), 0, GROUND, 0),
-			Size = UDim2.new(0, 0, 0.5, 0), BorderSizePixel = 0, ZIndex = 5,
+			Size = UI.fieldSize(0.5, 0.55), BorderSizePixel = 0, ZIndex = 5,
 			BackgroundColor3 = isCat and Color3.fromRGB(250, 250, 250) or Color3.fromRGB(120, 112, 104), Parent = field },
-			{ make("UIAspectRatioConstraint", { AspectRatio = 0.55 }), UI.corner(0.08), UI.stroke(3) })
+			{ UI.corner(0.08), UI.stroke(3) })
 		if isCat then
 			make("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0.12, 0), Size = UDim2.new(0.7, 0, 0.3, 0),
 				BackgroundColor3 = Color3.fromRGB(255, 255, 255), ZIndex = 6, Parent = f }, { UI.corner(0.4), UI.stroke(2) })
@@ -345,9 +344,11 @@ startBattle = function(ci, mi, si)
 	end
 	local catBaseFrame, catBaseLabel, enemyBaseFrame, enemyBaseLabel
 	local function buildBases()
+		-- build the new towers first, and only then remove the old ones (so a failure never leaves no towers)
+		local cf, cl = makeBase(true)
+		local ef, el = makeBase(false)
 		if catBaseFrame then catBaseFrame:Destroy(); enemyBaseFrame:Destroy() end
-		catBaseFrame, catBaseLabel = makeBase(true)
-		enemyBaseFrame, enemyBaseLabel = makeBase(false)
+		catBaseFrame, catBaseLabel, enemyBaseFrame, enemyBaseLabel = cf, cl, ef, el
 	end
 	buildBases()
 	-- the stage's real background picture, tiled across the battlefield (drawn over the colour gradient)
@@ -356,8 +357,7 @@ startBattle = function(ci, mi, si)
 		local atlas = SpriteAtlas.get("b" .. tostring(stage.bg))
 		if not atlas or bgTiles then return end
 		local m = atlas.meta
-		local fieldAspect = (16 / 9) / 0.7          -- root is 16:9, the field is 70% of its height
-		local tileW = (m.cw / m.ch) / fieldAspect   -- tile width as a fraction of the field width
+		local tileW = (m.cw / m.ch) / UI.FIELD_ASPECT   -- tile width as a fraction of the field width
 		bgTiles = make("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, ZIndex = 1, Parent = field })
 		local x = 0
 		while x < 1 do
@@ -612,16 +612,27 @@ startBattle = function(ci, mi, si)
 			if not seen[e[1]] then seen[e[1]] = true; keys[#keys + 1] = "e" .. e[1] end
 		end
 		local ok, err = pcall(SpriteAtlas.load, keys, function(done, total)
-			if total > 0 then loadLabel.Text = string.format("Loading art %d / %d", done, total) end
+			if total > 0 and loadLabel.Parent then loadLabel.Text = string.format("Loading art %d / %d", done, total) end
 		end)
+		if ready then return end   -- the safety timer already started the battle
 		if not ok then warn("[BattleCats] sprite loading failed: " .. tostring(err)) end
 		if battle.closed then return end
 		if SpriteAtlas.status ~= "ok" and SpriteAtlas.status ~= "unknown" then
 			warn("[BattleCats] using placeholder art (" .. tostring(SpriteAtlas.status) .. "). See SETUP-GUIDE: enable 'Allow Mesh / Image APIs'.")
 		end
-		buildBackground()
-		buildBases()
-		addSlotIcons()
+		-- the battle always starts, even if a piece of art fails to show
+		for name, fn in pairs({ background = buildBackground, towers = buildBases, icons = addSlotIcons }) do
+			local okStep, errStep = pcall(fn)
+			if not okStep then warn("[BattleCats] could not show " .. name .. " art: " .. tostring(errStep)) end
+		end
+		loadPanel:Destroy()
+		ready = true
+	end)
+	-- safety net: if the art takes too long, start the battle with simple shapes
+	task.delay(25, function()
+		if ready or battle.closed then return end
+		warn("[BattleCats] art is taking too long to load; starting with placeholder shapes")
+		pcall(buildBases)
 		loadPanel:Destroy()
 		ready = true
 	end)

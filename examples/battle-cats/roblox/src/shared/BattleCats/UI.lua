@@ -16,6 +16,16 @@ UI.Colors = {
 }
 UI.Font = Enum.Font.FredokaOne
 
+-- Shape of the battlefield (width / height): the game frame is 16:9 and the field is 70% of its height.
+-- World objects size themselves from this so they keep their real proportions.
+-- (Never use Size X = 0 + UIAspectRatioConstraint: Roblox shrinks that to 0 x 0 = invisible.)
+UI.FIELD_ASPECT = (16 / 9) / 0.7
+
+-- Size for something `h` (fraction of field height) tall with picture aspect `aspect` (width / height)
+function UI.fieldSize(h, aspect)
+	return UDim2.new(h * aspect / UI.FIELD_ASPECT, 0, h, 0)
+end
+
 function UI.make(className, props, children)
 	local inst = Instance.new(className)
 	local parent

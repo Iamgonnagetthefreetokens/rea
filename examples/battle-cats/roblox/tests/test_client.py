@@ -148,6 +148,16 @@ def main() -> int:
       if i == 300 then
         local art = #M.findAll(gui, function(c) return c.ClassName == "ImageLabel" and rawget(c, "__props").ImageContent ~= nil end)
         say("mid-battle: image labels showing embedded art = " .. art)
+        -- layout check: Roblox draws a 0-width/0-height box as nothing (a UIAspectRatioConstraint can't grow it)
+        local function zero(c) local sz = rawget(c, "__props").Size; return sz and ((sz.X.Scale == 0 and sz.X.Offset == 0) or (sz.Y.Scale == 0 and sz.Y.Offset == 0)) end
+        local collapsed = M.findAll(gui, function(c)
+          if not c:IsA("GuiObject") or not zero(c) then return false end
+          for _, ch in ipairs(c:GetChildren()) do if ch.ClassName == "UIAspectRatioConstraint" then return true end end
+          return string.match(c.Name or "", "^Unit%d+$") ~= nil
+        end)
+        local units = M.findAll(gui, function(c) return string.match(c.Name or "", "^Unit%d+$") ~= nil end)
+        say("layout: units on field = " .. #units .. ", zero-size (invisible) objects = " .. #collapsed)
+        M.collapsed = #collapsed
         one("Pause"); frames(10); one("Resume")
         M.UIS.InputBegan:Fire({ KeyCode = Enum.KeyCode.One }, false)
         M.UIS.InputBegan:Fire({ KeyCode = Enum.KeyCode.Q }, false)
@@ -177,6 +187,9 @@ def main() -> int:
     """)
     out = sim(M)
     print(out)
+    if "invisible) objects = 0" not in out:
+        print("FAIL: some battle objects have zero size and would be invisible in Roblox")
+        return 1
     if has_sprites and "sprites decoded: 0" in out and "--no-editable" not in sys.argv:
         print("FAIL: no sprites were decoded")
         return 1

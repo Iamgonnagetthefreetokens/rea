@@ -83,7 +83,8 @@ local function paint(meta, b64)
 end
 
 local function remote()
-	return ReplicatedStorage:FindFirstChild("BattleCatsSprites")
+	-- the server creates this when it starts; give it a few seconds
+	return ReplicatedStorage:FindFirstChild("BattleCatsSprites") or ReplicatedStorage:WaitForChild("BattleCatsSprites", 8)
 end
 
 -- Returns the cached entry or nil
