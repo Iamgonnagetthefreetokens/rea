@@ -3,6 +3,7 @@
 This guide takes you from nothing to playing the 2D Battle Cats game in Roblox. You never have to write or edit code. Every step is a click or a download.
 
 **What you'll end up with:**
+
 - a 2D Battle Cats game that runs on your screen inside Roblox
 - 772 cats, 902 stages, real cat and enemy animations, castles and backgrounds
 - abilities such as freeze, waves, crits and barriers
@@ -90,11 +91,13 @@ To stop playing, click the red **■ Stop** button (or press **Shift + F5**).
 | Speed up the battle | **x1 → x2 → x4** (top) | |
 
 **How a battle works:**
+
 - Your money (top-right) goes up over time. Each cat costs money and has a recharge time; its button is grey until it's ready.
 - Floating words show abilities as they happen: **CRITICAL**, **FREEZE**, **WAVE**, **BARRIER**, **WARP**, and so on. Frozen units turn blue, cursed units turn purple, and slowed units turn lilac.
 - Waves show as blue bands sweeping forward. Surges show as orange columns.
 
 **Choosing your cats:**
+
 1. On the title screen, click **LINEUP**.
 2. Type a name in the search box, e.g. *Bahamut*, *Jamiera* or *Moneko*.
 3. Click a cat to put it in the highlighted slot.
@@ -159,11 +162,13 @@ This step is optional. Playing inside Studio (section 4) always works and always
 In a published game, Roblox only allows the "draw pictures from data" feature this game uses (called *EditableImage*) if two things are true:
 
 **1. Your account is ID-verified (13+).**
+
 1. On roblox.com, open **Settings** (gear icon), then **Account Info**.
 2. Click **Verify My Age** and follow the steps. It needs a photo ID and your phone's camera.
 3. Without this, the published game still works, but cats and enemies show as simple drawn shapes instead of the real art.
 
 **2. The game setting is switched on.**
+
 1. In Studio, with your published game open, click **Home**, then **Game Settings**.
 2. Click **Security** on the left.
 3. Turn on **"Allow Mesh / Image APIs"**.
@@ -192,30 +197,37 @@ To go back, change it to `"Screen"`.
 ## 9. Troubleshooting
 
 **Studio seems frozen when opening the file.**
+
 - Wait up to a minute. The file holds about 2,300 pictures.
 - If it never opens, make sure you're on the latest Studio (it updates itself when you restart it).
 
 **The units are white blobs or coloured shapes instead of real cats.**
+
 - **In Studio:** open **View > Output**. If you see a line starting with `[BattleCats] using placeholder art`, read the reason after it.
   - Usually Studio just needs restarting.
   - If the reason mentions *SpriteServer*, check that **ServerScriptService** in Explorer contains **SpriteServer** and a **SpriteData** folder. If they're missing, download the file again.
 - **In a published game:** you're missing step **7b**. You need both the ID verification and the "Allow Mesh / Image APIs" switch.
 
 **"Loading art…" never goes away.**
+
 - Make sure **ServerScriptService > SpriteServer** exists and isn't disabled.
 - Press Stop and then Play again.
 
 **Nothing happens when I press keys.**
+
 - Click once on the game view first, so it has keyboard focus.
 
 **The game is too hard.**
+
 - Raise the level with **+** in LINEUP, use stronger cats (search *Bahamut*, *Jamiera*, *Island*), raise `CAT_BASE_HP` in Config, or start with Empire of Cats.
 
 **I changed Config and now there's a red error.**
+
 - You probably deleted a quote mark or the `=` sign. Press **Ctrl + Z** (Cmd + Z on Mac) until it's back to normal.
 - Or re-download `BattleCats.rbxlx` and start fresh.
 
 **My avatar doesn't appear.**
+
 - That's on purpose. The game is 2D, so no avatar spawns.
 
 ---
