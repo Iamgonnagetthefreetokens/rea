@@ -13,12 +13,15 @@ Assets.Atlases[key] = "rbxassetid://..." and that image is used directly.
 Atlas payload: u16 width, u16 height (little endian), u8 N, (N + 1) x RGBA
 palette (entry 0 = transparent), then width * height u8 palette indices.
 
-Keys: "c<catId>_<form>" (form 1-based), "e<enemyId>", "k<castle>" ("kcat" = cat base).
-Entry returned by get(): { meta = layout, content = Content | nil, image = "rbxassetid" | nil }
+Keys: "c<catId>_<form>" (form 1-based), "e<enemyId>" = skeletal models (see Anim.lua);
+"k<castle>" ("kcat" = cat base), "b<bg>", "i<catId>_<form>" (deploy icon) = plain images.
+Entry returned by get(): { meta = layout | nil, model = Anim model | nil, content = Content | nil,
+  image = "rbxassetid" | nil, w, h = sheet size, mirror = "x" | "y" | nil }
   meta = { cw, ch, cols, w, h, ax, ay, mw, mh, walk = {...}, idle, attack = {...}, kb, walkLen, atkLen }
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Anim = require(script.Parent.Anim)
 
 local SpriteAtlas = {}
 
@@ -47,11 +50,14 @@ local function touch(key)
 		local e = cache[old]
 		cache[old] = nil
 		if e and e.editable then pcall(function() e.editable:Destroy() end) end
+		if e and e.flipEditable then pcall(function() e.flipEditable:Destroy() end) end
 	end
 end
 
--- Decode an atlas payload into (width, height, RGBA buffer)
-function SpriteAtlas.decode(b64)
+-- Decode an atlas payload. mirror = nil | "x" (mirrored copy to the right) | "y" (mirrored copy below)
+-- | "f" (only the mirrored image)
+-- Returns (width, height, RGBA buffer of the full output image, outW, outH)
+function SpriteAtlas.decode(b64, mirror)
 	local EncodingService = game:GetService("EncodingService")
 	local comp = EncodingService:Base64Decode(buffer.fromstring(b64))
 	local raw = EncodingService:DecompressBuffer(comp, Enum.CompressionAlgorithm.Zstd)
@@ -63,23 +69,68 @@ function SpriteAtlas.decode(b64)
 		pal[i] = buffer.readu32(raw, 5 + i * 4)
 	end
 	local off = 5 + (n + 1) * 4
-	local count = w * h
-	local px = buffer.create(count * 4)
+	local W, H = w, h
+	if mirror == "x" then W = 2 * w elseif mirror == "y" then H = 2 * h end
+	local px = buffer.create(W * H * 4)
 	local readu8, writeu32 = buffer.readu8, buffer.writeu32
-	for i = 0, count - 1 do
-		local c = readu8(raw, off + i)
-		if c ~= 0 then writeu32(px, i * 4, pal[c]) end
+	for y = 0, h - 1 do
+		local src = off + y * w
+		local dst = y * W
+		for x = 0, w - 1 do
+			local c = readu8(raw, src + x)
+			if c ~= 0 then
+				local v = pal[c]
+				if mirror == "f" then
+					writeu32(px, (dst + w - 1 - x) * 4, v)
+				else
+					writeu32(px, (dst + x) * 4, v)
+				end
+				if mirror == "x" then
+					writeu32(px, (dst + W - 1 - x) * 4, v)
+				elseif mirror == "y" then
+					writeu32(px, ((y + h) * W + w - 1 - x) * 4, v)
+				end
+			end
+		end
 	end
-	return w, h, px
+	return w, h, px, W, H
 end
 
-local function paint(meta, b64)
+local function paint(b64, mirror)
 	local AssetService = game:GetService("AssetService")
-	local w, h, px = SpriteAtlas.decode(b64)
-	local size = Vector2.new(w, h)
+	local w, h, px, W, H = SpriteAtlas.decode(b64, mirror)
+	local size = Vector2.new(W, H)
 	local img = AssetService:CreateEditableImage({ Size = size })
+	if not img then error("EditableImage memory budget exceeded") end
 	img:WritePixelsBuffer(Vector2.zero, size, px)
-	return img, Content.fromObject(img)
+	return img, Content.fromObject(img), w, h
+end
+
+-- Where the mirrored copy of a model sheet goes (EditableImage is limited to 1024 x 1024)
+function SpriteAtlas.mirrorFor(entry)
+	local m = entry.model
+	local w, h = m.sw or 1024, m.sh or 1024
+	if 2 * w <= 1024 then return "x" end
+	if 2 * h <= 1024 then return "y" end
+	return nil
+end
+
+-- Unpack a model's animation data (md = zstd + base64 of ";"-separated sections of numbers)
+function SpriteAtlas.decodeModel(md)
+	local EncodingService = game:GetService("EncodingService")
+	local raw = EncodingService:DecompressBuffer(EncodingService:Base64Decode(buffer.fromstring(md)), Enum.CompressionAlgorithm.Zstd)
+	local text = buffer.tostring(raw)
+	local secs = {}
+	for sec in string.gmatch(text .. ";", "([^;]*);") do
+		local t = {}
+		for n in string.gmatch(sec, "[^,]+") do t[#t + 1] = tonumber(n) end
+		secs[#secs + 1] = t
+	end
+	local cf = secs[4]
+	local model = { c = secs[1], p = secs[2], i = secs[3], cf = (#cf > 0) and cf or false,
+		sw = secs[5][1], sh = secs[5][2], a = {} }
+	for k = 6, #secs do model.a[#model.a + 1] = secs[k] end
+	return model
 end
 
 local function remote()
@@ -121,14 +172,31 @@ function SpriteAtlas.load(keys, progress)
 			if not entry then
 				missing[key] = true
 			else
+				if entry.md and not entry.model then
+					local okModel, model = pcall(SpriteAtlas.decodeModel, entry.md)
+					if okModel then entry.model = model else warn("[BattleCats] bad model data for " .. key .. ": " .. tostring(model)) end
+				end
 				local uploaded = assetsTable and assetsTable.Atlases and assetsTable.Atlases[key]
-				if uploaded then
+				if uploaded and not entry.model then
 					cache[key] = { meta = entry.m, image = uploaded }
 					touch(key)
 				else
-					local okPaint, img, content = pcall(paint, entry.m, entry.d)
+					-- skeletal models keep a mirrored copy of the sheet for flipped parts when it fits
+					local okPaint, img, content, w, h = pcall(function()
+						return paint(entry.d, entry.model and SpriteAtlas.mirrorFor(entry) or nil)
+					end)
 					if okPaint then
-						cache[key] = { meta = entry.m, content = content, editable = img }
+						local e = { meta = entry.m, content = content, editable = img, w = w, h = h }
+						if entry.model then
+							e.model = Anim.prepare(entry.model)
+							e.mirror = SpriteAtlas.mirrorFor(entry)
+							if not e.mirror then
+								-- sheet too big for a side-by-side copy: a second, mirrored image for flipped parts
+								local okFlip, fimg, fcontent = pcall(paint, entry.d, "f")
+								if okFlip then e.flipEditable, e.flipContent = fimg, fcontent end
+							end
+						end
+						cache[key] = e
 						SpriteAtlas.decoded = SpriteAtlas.decoded + 1
 						SpriteAtlas.status = "ok"
 						touch(key)

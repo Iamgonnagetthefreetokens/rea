@@ -1,6 +1,7 @@
 -- Minimal Roblox API mock: enough to run the GUI client headlessly in Lua 5.1
 -- and catch runtime errors (nil indexing, bad property names on our side, etc.).
 local M = {}
+math.clamp = math.clamp or function(x, a, b) if x < a then return a elseif x > b then return b end return x end
 
 local function enumProxy(path)
 	return setmetatable({ __enum = path }, {
@@ -52,6 +53,11 @@ function buffer.fromstring(s)
 	for i = 1, #s do b[i - 1] = string.byte(s, i) end
 	return b
 end
+function buffer.tostring(b)
+	local t = {}
+	for i = 0, b.__len - 1 do t[#t + 1] = string.char(b[i] or 0) end
+	return table.concat(t)
+end
 function buffer.tohex(b)
 	local t = {}
 	for i = 0, b.__len - 1 do t[#t + 1] = string.format("%02x", b[i] or 0) end
@@ -102,6 +108,7 @@ function M.newInstance(className)
 	self.__props.__changed = {}
 	if className == "TextBox" then self.__props.Text = "" end
 	self.__props.AbsoluteSize = Vector2.new(1000, 600)
+	self.__props.AbsolutePosition = Vector2.new(0, 0)
 	local d = { Rotation = 0, ZIndex = 1, LayoutOrder = 0, Visible = true, BackgroundTransparency = 0,
 		BackgroundColor3 = Color3.new(0.6, 0.6, 0.6), Position = UDim2.new(0, 0, 0, 0), Size = UDim2.new(0, 0, 0, 0) }
 	if GUI_CLASSES[className] then for k, v in pairs(d) do self.__props[k] = v end end
@@ -195,6 +202,8 @@ rawget(RunService, "__props").RenderStepped = signal()
 rawget(RunService, "__props").BindToRenderStep = function() end
 local UIS = service("UserInputService")
 rawget(UIS, "__props").InputBegan = signal()
+rawget(UIS, "__props").InputChanged = signal()
+rawget(UIS, "__props").InputEnded = signal()
 rawget(service("StarterGui"), "__props").SetCoreGuiEnabled = function() end
 
 workspace = M.newInstance("Workspace")

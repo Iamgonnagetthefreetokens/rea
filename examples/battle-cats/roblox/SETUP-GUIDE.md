@@ -31,7 +31,7 @@ This guide takes you from nothing to playing the 2D Battle Cats game in Roblox. 
 
 - A **Windows PC or Mac**. Roblox Studio does not run on phones, tablets or Chromebooks.
 - A free **Roblox account**. Sign up at roblox.com if you don't have one.
-- The file **`BattleCats.rbxlx`**, from the shared Google Drive folder. It is about 40 MB.
+- The file **`BattleCats.rbxlx`**, from the shared Google Drive folder. It is about 70 MB.
 
 You do **not** need an API key, a credit card, or any programming tools.
 
@@ -89,10 +89,14 @@ To stop playing, click the red **■ Stop** button (or press **Shift + F5**).
 | Fire the Cat Cannon when it's charged | Click **CAT CANNON** / **FIRE!** (bottom-right) | **E** |
 | Pause | **Pause** (top) | **P** |
 | Speed up the battle | **x1 → x2 → x4** (top) | |
+| Look around the battlefield | Click and drag the battlefield left / right (swipe on a phone) | **← / →** arrow keys |
+| Zoom in / out | Mouse wheel, or the **+** and **-** buttons (top) | **=** and **-** |
 
 **How a battle works:**
 
 - Your money (top-right) goes up over time. Each cat costs money and has a recharge time; its button is grey until it's ready.
+- Like the real game, the battle starts looking at your cat base. Drag the battlefield (or use the arrow keys) to see the enemy castle, and zoom out to see more.
+- Every cat and enemy uses its real animations from the game: walking, standing still between attacks, attacking, and being knocked back.
 - Floating words show abilities as they happen: **CRITICAL**, **FREEZE**, **WAVE**, **BARRIER**, **WARP**, and so on. Frozen units turn blue, cursed units turn purple, and slowed units turn lilac.
 - Waves show as blue bands sweeping forward. Surges show as orange columns.
 
@@ -136,7 +140,8 @@ You can tweak the game without coding. You only change a number or a word.
 | `Config.CANNON_DAMAGE = 600` | Cat Cannon power | `2000` |
 | `Config.DISPLAY_MODE = "Screen"` | Full screen, or arcade machine | `"Arcade"` (see section 8) |
 | `Config.SHOW_ABILITY_TEXT = true` | Ability pop-up words | `false` hides them |
-| `Config.SPRITE_PX = 0.0017` | How big the units look | `0.0022` makes them bigger |
+| `Config.UNIT_SCALE = 1` | How big the cats and enemies look (1 = like the real game) | `1.3` makes them bigger |
+| `Config.CAMERA_START_ZOOM = 0.35` | How zoomed-out a battle starts (0 = close up, 1 = whole stage) | `1` shows the whole stage |
 
 6. Press **Play** again to try it.
 7. Save with **File > Save to File** (Ctrl + S on Windows, Cmd + S on Mac).

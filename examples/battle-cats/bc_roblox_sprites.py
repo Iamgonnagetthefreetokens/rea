@@ -135,6 +135,151 @@ def render_atlas(folder: pathlib.Path, base: str, kind: str):
     return atlas, meta
 
 
+
+# ---------------------------------------------------------------- skeletal models (real animations)
+# Each unit ships as its real sprite sheet + model + animations; the game animates the parts
+# at runtime exactly like the original (and BCU) do, so every frame of every animation plays.
+SHEET_SCALE = 0.7      # sheet resolution vs original (keeps the place file around 65 MB)
+SHEET_COLORS = 128
+ICON_SCALE = 0.8
+ANIMS = 4              # 00 walk, 01 idle, 02 attack, 03 knockback
+
+
+def _parse_mamodel(path: pathlib.Path):
+    L = bc_anim._lines(path)
+    n = int(L[2])
+    parts = []
+    for line in L[3:3 + n]:
+        v = bc_anim._ints(line)[:13]
+        parts.append(v + [0] * (13 - len(v)))
+    ints = (bc_anim._ints(L[3 + n]) + [1000, 3600, 1000])[:3] if len(L) > 3 + n else [1000, 3600, 1000]
+    confs = []
+    if len(L) > 4 + n and L[4 + n].strip():
+        m = int(L[4 + n])
+        for line in L[5 + n:5 + n + m]:
+            c = bc_anim._ints(line)[:6]
+            confs.append(c + [0] * (6 - len(c)))
+    return parts, [x or 1 for x in ints], confs
+
+
+def _parse_maanim(path: pathlib.Path, nparts: int, ncuts: int):
+    """BCU MaAnim/Part semantics: keys are shifted so the first key is frame 0 (off = -first)."""
+    if not path.exists():
+        return {"max": 1, "t": []}
+    lines = [l for l in bc_anim._lines(path) if l]
+    i, tracks = 3, []
+    count = int(lines[2])
+    amax = 1
+    for _ in range(count):
+        head = bc_anim._ints(lines[i]); i += 1
+        k = int(lines[i]); i += 1
+        moves = []
+        for j in range(k):
+            mv = bc_anim._ints(lines[i + j])[:4]
+            moves.append(mv + [0] * (4 - len(mv)))
+        i += k
+        part, mod, loop = head[0], head[1], head[2]
+        if part >= nparts or part < 0:
+            part = 0
+        if mod == 2:
+            for mv in moves:
+                if mv[1] < 0 or mv[1] >= ncuts:
+                    mv[1] = 0
+        off = 0
+        if moves and (moves[0][0] - off < 0 or loop != 1):
+            doff = -moves[0][0]
+            for mv in moves:
+                mv[0] += doff
+            off += doff
+        fir = moves[0][0] if moves else 0
+        smax = moves[-1][0] if moves else 0
+        if loop != -1:
+            gmax = fir + (smax - fir) * loop - off if loop > 1 else smax - off
+        else:
+            gmax = smax - min(off, 0)
+        amax = max(amax, gmax)
+        flat = [part, mod, loop, off, fir, smax, len(moves)]
+        for mv in moves:
+            flat.extend(mv)
+        tracks.append(flat)
+    return {"max": amax, "t": tracks}
+
+
+def render_model(folder: pathlib.Path, base: str, kind: str):
+    """-> (sheet image, data dict) for the Lua runtime (see Anim.lua)."""
+    cut = bc_anim._lines(folder / f"{base}.imgcut")
+    own = folder / f"{base}.png"
+    sheet = Image.open(own if own.exists() else bc_anim.find_png(folder, cut[2], folder.parent)).convert("RGBA")
+    if sheet.size == (1, 1):
+        return None
+    n = int(cut[3])
+    cuts = []
+    for line in cut[4:4 + n]:
+        x, y, w, h = (bc_anim._ints(line) + [0, 0, 0, 0])[:4]
+        cuts.append((x, y, max(w, 1), max(h, 1)))
+    parts, ints, confs = _parse_mamodel(folder / f"{base}.mamodel")
+    anims = [_parse_maanim(folder / f"{base}{k:02d}.maanim", len(parts), len(cuts)) for k in range(ANIMS)]
+
+    # cuts drawn by glow (additive) parts: the original adds them onto the scene; Roblox can only
+    # alpha-blend, so turn black-backed glow sprites into straight alpha (looks the same on the field)
+    glow_cuts, normal_cuts = set(), set()
+    for pi, pt in enumerate(parts):
+        used = {pt[2]}
+        for a in anims:
+            for t in a["t"]:
+                if t[0] == pi and t[1] == 2:
+                    used.update(t[7 + 4 * j + 1] for j in range(t[6]))
+        (glow_cuts if pt[12] == 1 else normal_cuts).update(used)
+    arr = np.array(sheet)
+    mask = np.zeros(arr.shape[:2], bool)
+    for (x, y, w, h) in cuts:
+        mask[max(0, y):max(0, y + h), max(0, x):max(0, x + w)] = True
+    arr[~mask] = 0
+    for ci in glow_cuts - normal_cuts:
+        if 0 <= ci < len(cuts):
+            x, y, w, h = cuts[ci]
+            reg = arr[max(0, y):y + h, max(0, x):x + w].astype(np.float32)
+            pre = reg[..., :3] * (reg[..., 3:4] / 255.0)
+            a = pre.max(axis=2)
+            safe = np.maximum(a, 1e-3)[..., None]
+            reg[..., :3] = np.clip(pre / safe * 255.0, 0, 255)
+            reg[..., 3] = a
+            arr[max(0, y):y + h, max(0, x):x + w] = reg.astype(np.uint8)
+    sheet = Image.fromarray(arr, "RGBA")
+    # crop to the used area, then downscale (EditableImage max 1024)
+    bbox = sheet.getbbox() or (0, 0, 1, 1)
+    ox, oy = bbox[0], bbox[1]
+    sheet = sheet.crop(bbox)
+    s = SHEET_SCALE * min(1.0, 1024 / (max(sheet.size) * SHEET_SCALE))
+    sw, sh = max(1, round(sheet.width * s)), max(1, round(sheet.height * s))
+    sheet = sheet.resize((sw, sh), Image.LANCZOS)
+    c_out = []
+    for (x, y, w, h) in cuts:
+        x0, y0 = round((x - ox) * s), round((y - oy) * s)
+        x1, y1 = round((x - ox + w) * s), round((y - oy + h) * s)
+        x0, y0 = min(max(0, x0), sw - 1), min(max(0, y0), sh - 1)
+        c_out.extend([x0, y0, max(1, min(sw, x1) - x0), max(1, min(sh, y1) - y0), w, h])
+    p_out = [v for pt in parts for v in pt]
+    c0 = confs[0] if confs else None
+    data = {
+        "c": c_out, "p": p_out, "i": ints, "sw": sw, "sh": sh,
+        "cf": [c0[0], c0[2], c0[3]] if c0 else False,
+        "a": [[a["max"]] + [v for t in a["t"] for v in [len(t)] + t] for a in anims],
+    }
+    return sheet, data
+
+
+def render_icon(png: pathlib.Path):
+    im = Image.open(png).convert("RGBA")
+    bb = im.getbbox()
+    if not bb:
+        return None
+    im = im.crop(bb)
+    im = im.resize((max(1, round(im.width * ICON_SCALE)), max(1, round(im.height * ICON_SCALE))), Image.LANCZOS)
+    meta = {"cw": im.width, "ch": im.height, "cols": 1, "w": im.width, "h": im.height}
+    return im, meta
+
+
 def encode(atlas: Image.Image, colors: int | None = None) -> tuple[str, int]:
     """Palette-index the atlas (index 0 = transparent) and zstd + base64 it.
 
@@ -159,23 +304,20 @@ def encode(atlas: Image.Image, colors: int | None = None) -> tuple[str, int]:
     return base64.b64encode(comp).decode("ascii"), len(payload)
 
 
-def render_static(paths: list[pathlib.Path], cell_max: int):
-    """A castle: one or more PNGs stacked vertically (top first), as a 1-frame atlas."""
+def render_static(paths: list[pathlib.Path], cell_max: int = 0, offsets: list[tuple[int, int]] | None = None,
+                  size: tuple[int, int] | None = None):
+    """A castle image at native resolution (BC draws castles at 1 px per screen p).
+    With offsets/size, several images are composed onto one canvas (the cat base)."""
     ims = [Image.open(p).convert("RGBA") for p in paths]
-    ims = [im.crop(im.getbbox()) if im.getbbox() else im for im in ims]
-    w = max(im.width for im in ims)
-    h = sum(im.height for im in ims)
-    canvas = Image.new("RGBA", (w, h))
-    y = 0
-    for im in ims:
-        canvas.paste(im, ((w - im.width) // 2, y), im)
-        y += im.height
-    s = min(1.0, cell_max / max(w, h))
-    cw, ch = max(1, round(w * s)), max(1, round(h * s))
-    atlas = canvas.resize((cw, ch), Image.LANCZOS)
-    meta = {"cw": cw, "ch": ch, "cols": 1, "w": cw, "h": ch, "ax": 0.5, "ay": 1.0, "mw": w, "mh": h,
-            "walk": [0], "idle": 0, "attack": [0], "kb": 0, "walkLen": 1, "atkLen": 1}
-    return atlas, meta
+    if offsets:
+        canvas = Image.new("RGBA", size)
+        for im, off in zip(ims, offsets):
+            canvas.alpha_composite(im, off)
+    else:
+        canvas = ims[0]
+    w, h = canvas.size
+    meta = {"cw": w, "ch": h, "cols": 1, "w": w, "h": h, "mw": w, "mh": h}
+    return canvas, meta
 
 
 def bg_sources(org: pathlib.Path) -> dict[int, tuple[pathlib.Path, tuple[int, int, int, int]]]:
@@ -224,13 +366,23 @@ def _job(job):
             r = render_static(*args)
         elif kind == "bg":
             r = render_bg(*args)
+        elif kind == "icon":
+            r = render_icon(*args)
+        elif kind == "model":
+            r = render_model(*args)
+            if not r:
+                return key, None
+            sheet, data = r
+            sheet.save(png_dir / f"{key}.png", optimize=True)
+            b64, _ = encode(sheet, SHEET_COLORS)
+            return key, ("model", data, b64)
         else:
             r = render_atlas(*args)
         if not r:
             return key, None
         atlas, meta = r
         atlas.save(png_dir / f"{key}.png", optimize=True)
-        b64, _ = encode(atlas)
+        b64, _ = encode(atlas, 128 if kind == "icon" else None)
         return key, (meta, b64)
     except Exception as e:  # noqa: BLE001 - one broken model must not stop the build
         return key, f"{type(e).__name__}: {e}"
@@ -255,6 +407,27 @@ def _load_generated():
                 castles.add(st.castle)
                 bgs.add(int(st.bg))
     return cats, enemies, castles, bgs
+
+
+def _num(v) -> str:
+    if isinstance(v, (bool, np.bool_)):
+        return "1" if v else "0"
+    if isinstance(v, (int, np.integer)) or float(v).is_integer():
+        return str(int(v))
+    return repr(round(float(v), 4))
+
+
+def model_text(data: dict) -> str:
+    """Compact text form of a model: ';'-separated sections of ','-separated numbers:
+    cuts ; parts ; units ; conf ; sheetW,sheetH ; anim1 ; anim2 ; anim3 ; anim4 (see Anim.lua)."""
+    secs = [data["c"], data["p"], data["i"], data["cf"] or [], [data["sw"], data["sh"]]] + list(data["a"])
+    return ";".join(",".join(_num(x) for x in sec) for sec in secs)
+
+
+def pack_model(data: dict) -> str:
+    """zstd + base64 of model_text (the numbers compress ~10x)."""
+    raw = model_text(data).encode("ascii")
+    return base64.b64encode(zstandard.ZstdCompressor(level=19).compress(raw)).decode("ascii")
 
 
 def lua_str(v) -> str:
@@ -287,21 +460,25 @@ def build(a) -> None:
         for form in range(nforms):
             m = find_model("cat", cid, form, a.org, a.apk)
             if m:
-                jobs.append((f"c{cid}_{form + 1}", "anim", (*m, "cat"), PNG_DIR))
+                jobs.append((f"c{cid}_{form + 1}", "model", (*m, "cat"), PNG_DIR))
+            icon = a.org / "unit" / f"{cid:03d}" / FORM_LETTERS[form] / f"uni{cid:03d}_{FORM_LETTERS[form]}00.png"
+            if icon.exists():
+                jobs.append((f"i{cid}_{form + 1}", "icon", (icon,), PNG_DIR))
     for eid in sorted(enemies):
         m = find_model("enemy", eid, 0, a.org, a.apk)
         if m:
-            jobs.append((f"e{eid}", "anim", (*m, "enemy"), PNG_DIR))
+            jobs.append((f"e{eid}", "model", (*m, "enemy"), PNG_DIR))
     img = a.org / "img"
     for c in sorted(castles):
         folder = img / c[:2]
         for name in (f"{c}_en.png", f"{c}.png"):
             if (folder / name).exists():
-                jobs.append((f"k{c}", "static", ([folder / name], 160), PNG_DIR))
+                jobs.append((f"k{c}", "static", ([folder / name],), PNG_DIR))
                 break
-    cat_base = [a.org / "castle" / "000" / "nyankoCastle_000_00.png", a.org / "castle" / "003" / "nyankoCastle_003_00.png"]
+    # BCU drawNyCast: base image 130 p above the road, cannon cat 258 p above it, left edge at the base x
+    cat_base = [a.org / "castle" / "003" / "nyankoCastle_003_00.png", a.org / "castle" / "000" / "nyankoCastle_000_00.png"]
     if all(p.exists() for p in cat_base):
-        jobs.append(("kcat", "static", (cat_base, 200), PNG_DIR))
+        jobs.append(("kcat", "static", (cat_base, 0, [(0, 128), (0, 0)], (128, 258)), PNG_DIR))
 
     srcs = bg_sources(a.org)
     for b in sorted(bgs):
@@ -325,9 +502,9 @@ def build(a) -> None:
         old.unlink()
 
     def order(k):
-        return ({"c": 0, "e": 1, "k": 2, "b": 3}[k[0]], [int(x) if x.isdigit() else x for x in k[1:].replace("_", " ").split()])
+        return ({"c": 0, "e": 1, "k": 2, "b": 3, "i": 4}[k[0]], [int(x) if x.isdigit() else x for x in k[1:].replace("_", " ").split()])
 
-    index, part, buf, size, total = {}, {"c": 0, "e": 0, "k": 0, "b": 0}, [], 0, 0
+    index, part, buf, size, total = {}, {"c": 0, "e": 0, "k": 0, "b": 0, "i": 0}, [], 0, 0
     current = None
 
     def flush():
@@ -339,9 +516,14 @@ def build(a) -> None:
         buf, size = [], 0
 
     for key in sorted(results, key=order):
-        meta, b64 = results[key]
-        group = {"c": "Cats", "e": "Enemies", "k": "Castles", "b": "Backgrounds"}[key[0]]
-        entry = f'["{key}"]={{m={lua_str(meta)},d="{b64}"}}'
+        r = results[key]
+        group = {"c": "Cats", "e": "Enemies", "k": "Castles", "b": "Backgrounds", "i": "Icons"}[key[0]]
+        if r[0] == "model":
+            _, data, b64 = r
+            entry = f'["{key}"]={{md="{pack_model(data)}",d="{b64}"}}'
+        else:
+            meta, b64 = r
+            entry = f'["{key}"]={{m={lua_str(meta)},d="{b64}"}}'
         if current is None or not current.startswith(group) or size + len(entry) > MAX_MODULE_CHARS:
             flush()
             part[key[0]] += 1

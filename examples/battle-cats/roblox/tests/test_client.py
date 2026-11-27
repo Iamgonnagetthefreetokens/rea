@@ -16,11 +16,8 @@ HERE = pathlib.Path(__file__).resolve().parent
 SRC = HERE.parent / "src"
 
 
-def main() -> int:
-    L = lua51.LuaRuntime(unpack_returned_tuples=True)
-    M = L.execute((HERE / "mock_roblox.lua").read_text("utf-8"))
-    L.execute("math.randomseed(7)")
-
+def setup(L, M, no_editable=False, check=True):
+    """Build ReplicatedStorage / ServerScriptService from src/ and start the client."""
     # Build the ReplicatedStorage tree from src/shared like Rojo does; `require`
     # runs the module source with `script` bound to its instance.
     make_module = L.eval("""
@@ -66,7 +63,7 @@ def main() -> int:
         zstd=lambda h: zstandard.ZstdDecompressor().decompress(bytes.fromhex(h)).hex(),
     )
     M.host = host
-    if "--no-editable" in sys.argv:  # simulate a published game without "Allow Mesh / Image APIs"
+    if no_editable:  # simulate a published game without "Allow Mesh / Image APIs"
         M.disableEditable = True
 
     # Server side: SpriteData modules + the sprite server script, like Studio's ServerScriptService
@@ -83,11 +80,21 @@ def main() -> int:
           fn()
         end""")
         run_script(M, sss, server_src)
-        check_decoder(L, M)
+        if check:
+            check_decoder(L, M)
 
     client = (SRC / "client" / "BattleCatsClient.client.lua").read_text("utf-8")
 
     L.execute(client)  # runs showTitle()
+    return has_sprites
+
+
+def main() -> int:
+    L = lua51.LuaRuntime(unpack_returned_tuples=True)
+    M = L.execute((HERE / "mock_roblox.lua").read_text("utf-8"))
+    L.execute("math.randomseed(7)")
+
+    has_sprites = setup(L, M, "--no-editable" in sys.argv)
     sim = L.execute("""
     return function(...)
     local M = ...
@@ -208,14 +215,28 @@ def check_decoder(L, M):
     """SpriteAtlas.decode (Lua) must reproduce the reference decoder byte for byte."""
     folder = SRC / "server" / "SpriteData"
     entry = L.execute((folder / "Cats1.lua").read_text("utf-8"))["c0_1"]
-    sa_src = (SRC / "shared" / "BattleCats" / "SpriteAtlas.lua").read_text("utf-8")
-    SA = L.eval("function(src) local fn = assert(loadstring(src)); setfenv(fn, setmetatable({ script = {} }, { __index = _G })); return fn() end")(sa_src)
-    w, h, px = SA.decode(entry.d)
+    SA = L.eval("function(M) return require(M.service('ReplicatedStorage').BattleCats.SpriteAtlas) end")(M)
+    w, h, px, _, _ = SA.decode(entry.d)
     hexpx = L.globals().buffer.tohex(px)
     rw, rh, ref = py_decode(entry.d)
     assert (w, h) == (rw, rh), ((w, h), (rw, rh))
     assert bytes.fromhex(hexpx) == ref, "Lua decode differs from reference"
     opaque = sum(1 for i in range(3, len(ref), 4) if ref[i] > 0)
+    # mirrored copy (used for flipped body parts)
+    w2, h2, px2, W2, H2 = SA.decode(entry.d, "x")
+    m = bytes.fromhex(L.globals().buffer.tohex(px2))
+    assert (W2, H2) == (2 * w, h)
+    for y in (0, h // 2, h - 1):
+        row = m[y * W2 * 4:(y + 1) * W2 * 4]
+        left = [row[i * 4:i * 4 + 4] for i in range(w)]
+        right = [row[i * 4:i * 4 + 4] for i in range(w, 2 * w)]
+        assert left == right[::-1], "mirrored sheet is not a mirror"
+    # model data: Lua unpack of the packed numbers == Python's
+    if entry.md:
+        model = SA.decodeModel(entry.md)
+        assert model.sw == w and model.sh == h, (model.sw, model.sh, w, h)
+        assert len(model.a) == 4, len(model.a)
+        print(f"model check: c0_1 {len(model.c) // 6} cuts, {len(model.p) // 13} parts, anims {[model.a[i][1] for i in range(1, 5)]}")
     print(f"decoder check: c0_1 {w}x{h}, {opaque} opaque pixels, Lua == Python")
 
 

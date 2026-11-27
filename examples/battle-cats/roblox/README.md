@@ -23,6 +23,7 @@ A fan-made, fully **2D** Battle Cats game for Roblox. It is built entirely from 
 - **E**: Cat Cannon
 - **P**: pause
 - x1/x2/x4: battle speed
+- drag / **← →**: scroll the battlefield; mouse wheel / **+ -** / **= -**: zoom
 
 Set `Config.DISPLAY_MODE = "Arcade"` to show the same 2D game on an in-world arcade screen.
 
@@ -30,12 +31,13 @@ Set `Config.DISPLAY_MODE = "Arcade"` to show the same 2D game on an in-world arc
 
 Roblox normally needs every image uploaded to get an asset id, and bulk upload needs an Open Cloud API key. This build avoids both:
 
-1. `bc_roblox_sprites.py` renders each unit's real animations into one atlas:
-   - 4 walk frames, idle, 4 attack frames and knockback
-   - plus castles and backgrounds
-2. It then palette-indexes, zstd-compresses and base64-encodes each atlas into Lua modules: `src/server/SpriteData`, 212 modules, about 38 MB.
-3. `SpriteServer.server.lua` sends a client only the atlases for its current battle, through a RemoteFunction.
-4. `SpriteAtlas.lua` decodes them with `EncodingService` (Base64Decode + DecompressBuffer Zstd), paints an `EditableImage`, and animates by moving `ImageRectOffset` from cell to cell.
+1. `bc_roblox_sprites.py` exports each unit's real **skeletal model** from the game files: its sprite sheet (cropped, 70 % size), the part tree (`.mamodel`) and the walk / idle / attack / knockback animations (`.maanim`). It also exports deploy icons, castles and backgrounds as plain images.
+2. Sheets are palette-indexed, zstd-compressed and base64-encoded; the model numbers are packed the same way. Everything goes into Lua modules in `src/server/SpriteData` (about 450 modules).
+3. `SpriteServer.server.lua` sends a client only what its current battle needs, through a RemoteFunction.
+4. `SpriteAtlas.lua` decodes it with `EncodingService` (Base64Decode + DecompressBuffer Zstd) and paints an `EditableImage` (plus a mirrored copy for flipped parts).
+5. `Anim.lua` is a port of the original animation player (as reimplemented by Battle Cats Ultimate: MaModel / MaAnim / EPart). Every body part is one `ImageLabel`; each frame it is moved, scaled, rotated, flipped and faded exactly like in the game.
+
+**Battlefield layout** follows the original too (`BattleBox` / `StageBasis`): positions are in "p" (a stage of length L is L x 768/2400 + 400 p wide), the view is 510 p tall zoomed in, the road is 156 p above the bottom, units stand on 10 depth layers 4 p apart, the enemy castle is right-aligned at x = 800, the cat base left-aligned at x = L - 800, and units appear 100 behind their base. Drag / arrow keys scroll, the wheel / + - zoom.
 
 **EditableImage requirements:**
 - It works in Studio Play.
@@ -94,7 +96,11 @@ Python needs `pycryptodome pillow numpy lupa zstandard`.
 ## Tests
 
 ```bash
-python tests/test_battle.py                 # bot plays 9 stages; all 902 stages smoke-run; every ability must fire
+python tests/test_battle.py                 # bot plays 9 stages; all 902 stages smoke-run; every ability must fire;
+                                            # no unit may stand still without a target or miss its next attack
+python tests/test_models.py                 # every exported model animates without errors (~90 s)
+python tests/test_anim.py                   # Anim.lua poses vs. the Python reference renderer (/tmp/anim_check.png)
+python tests/render_battle.py               # screenshot of a running battle, laid out like Roblox (/tmp/battle.png)
 python tests/test_client.py                 # real client vs. a mocked Roblox API: every screen, a win, a loss;
                                             # Lua sprite decoder checked byte-for-byte against Python
 python tests/test_client.py --no-editable   # same with EditableImage disabled -> placeholder fallback

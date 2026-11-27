@@ -83,7 +83,62 @@ def main() -> int:
                 count += 1
     print(f"smoke-ran {count} stages for 300 frames each")
     failures += ability_test(L, cfg, Battle, data, chapters)
+    failures += stuck_test(L, cfg, Battle, data, chapters)
     return 1 if failures else 0
+
+
+STUCK_BOT = """
+return function(Battle, cfg, data, stage, lineup, frames)
+  -- every frame, check each unit: a unit standing still (idle / attack) must have something to
+  -- fight, and it must start a new attack within its attack interval. Report the worst offender.
+  local b = Battle.new({ config = cfg, data = data, stage = stage, lineup = lineup })
+  b.money = 99999
+  local still, lonely, worst, worstName, bad = {}, {}, 0, "", 0
+  while not b.result and b.frame < frames do
+    b.money = math.max(b.money, 5000)
+    for i = #b.slots, 1, -1 do b:deploy(i) end
+    b:step()
+    b.events = {}
+    for _, u in ipairs(b.units) do
+      if u.state == "idle" or u.state == "attack" then
+        local targets, base = b:targetsInRange(u)
+        -- (a frozen unit keeps its pose; a target dying this frame is noticed on the next one)
+        if u.state == "idle" and not targets[1] and not base and u.frozen == 0 then
+          lonely[u.id] = (lonely[u.id] or 0) + 1
+          if lonely[u.id] > 1 then bad = bad + 1 end
+        else
+          lonely[u.id] = 0
+        end
+        if u.state == "attack" and u.t == 1 then still[u.id] = 0 else still[u.id] = (still[u.id] or 0) + 1 end
+        local limit = u.animEnd + u.cdAfter + 2
+        if u.frozen == 0 and u.slowed == 0 and still[u.id] > limit and still[u.id] - limit > worst then
+          worst = still[u.id] - limit; worstName = tostring(u.name) .. " (" .. u.side .. ")"
+        end
+      else
+        still[u.id] = 0
+      end
+    end
+  end
+  return worst, worstName, bad
+end
+"""
+
+
+def stuck_test(L, cfg, Battle, data, chapters) -> int:
+    """Regression: units must never freeze after attacking."""
+    bot = L.execute(STUCK_BOT)
+    failures = 0
+    lineups = [[(0, 1), (1, 1), (2, 1), (3, 1), (4, 1), (5, 1), (6, 1), (7, 1), (8, 1), (9, 1)],
+               [(25, 2), (34, 2), (43, 2), (44, 2), (196, 1), (240, 1), (300, 1), (138, 1), (10, 2), (11, 2)]]
+    for key, m, s in [("EoC", 0, 3), ("RN", 1, 2), ("RN", 6, 1), ("PAC", 0, 0)]:
+        stage = chapters[key].maps[m + 1].stages[s + 1]
+        for lu in lineups:
+            lineup = L.table(*[L.table(c, f, 30) for c, f in lu])
+            worst, name, bad = bot(Battle, cfg, data, stage, lineup, 30 * 90)
+            print(f"stuck check {key} {m}/{s}: longest overdue wait {worst} frames ({name}), idle-without-target frames {bad}")
+            if worst > 0 or bad > 0:
+                failures += 1
+    return failures
 
 
 ABILITY_BOT = """

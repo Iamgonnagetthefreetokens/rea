@@ -2,7 +2,10 @@
 Battle simulation (pure Lua, no Roblox APIs, so it can be unit-tested outside Studio).
 
 World axis: the enemy base sits on the left (small x), the cat base on the right.
-Cats walk left (dir = -1), enemies walk right (dir = +1). One call to step()
+Cats walk left (dir = -1), enemies walk right (dir = +1). Positions follow the
+original (BCU StageBasis): enemy base at 800, cat base at stage length - 800,
+enemies appear at 700 and cats at length - 700. A unit's x is its FRONT edge,
+and attack ranges are measured from it. One call to step()
 advances one 30 fps game frame. The renderer reads `battle.units`,
 `battle.effects`, `battle.enemyBase`, `battle.catBase`, and drains `battle.events`.
 
@@ -72,6 +75,9 @@ function Battle.new(opts)
 
 	self.enemyBase = { x = cfg.BASE_MARGIN, hp = stage.baseHp, maxHp = stage.baseHp }
 	self.catBase = { x = stage.width - cfg.BASE_MARGIN, hp = opts.catBaseHp or cfg.CAT_BASE_HP, maxHp = opts.catBaseHp or cfg.CAT_BASE_HP }
+	-- spawn points (and the movement limits): just behind each base
+	self.enemySpawnX = cfg.BASE_MARGIN - cfg.SPAWN_BEHIND_BASE
+	self.catSpawnX = stage.width - cfg.BASE_MARGIN + cfg.SPAWN_BEHIND_BASE
 
 	self.walletLevel = 1
 	self.money = 0
@@ -159,7 +165,7 @@ local function newUnit(self, side, x, st, extra)
 		hits = hits, atk = hits[1][1], fore = hits[1][2], lastPre = lastPre,
 		animEnd = animEnd, cdAfter = math.max(0, interval - animEnd), cd = 0,
 		ab = ab, imm = toSet(ab.imm), traitSet = toSet(st.traits), targets = st.targets or {},
-		state = "move", t = 0, lane = self.random(0, 100) / 100,
+		state = "move", t = 0,
 		frozen = 0, slowed = 0, weakened = 0, weakMult = 100, cursed = 0, dodging = 0,
 		strengthened = false, survived = false,
 		barrier = ab.barrier or 0,
@@ -169,6 +175,13 @@ local function newUnit(self, side, x, st, extra)
 	-- legacy field used by older renderers
 	u.cycle = animEnd + u.cdAfter
 	for k, v in pairs(extra) do u[k] = v end
+	-- depth layer 0..9 (drawn 4 p lower per layer, higher layers in front), like the original
+	local lo, hi = 0, 9
+	if extra.layerRange then lo, hi = extra.layerRange[1], extra.layerRange[2] end
+	lo, hi = clamp(math.floor(lo), 0, 9), clamp(math.floor(hi), 0, 9)
+	if hi < lo then lo, hi = hi, lo end
+	u.layer = self.random(lo, hi)
+	u.lane = u.layer / 9
 	self.nextId = self.nextId + 1
 	self.units[#self.units + 1] = u
 	self:emit("spawn", u)
@@ -195,11 +208,11 @@ function Battle:spawnEnemy(sp)
 	if not e then return end
 	local s, m = e.s, sp.mag / 100
 	local ab = e.ab or nil
-	newUnit(self, "enemy", self.enemyBase.x, {
+	newUnit(self, "enemy", self.enemySpawnX, {
 		hp = math.max(1, math.floor(s[1] * m)), kb = s[2], speed = s[3], tba = s[5], range = s[6],
 		area = s[8] == 1, al = e.al, ab = ab, traits = e.t,
 		hits = buildHits({ s[4], s[9] }, ab, m),
-	}, { enemyId = sp.enemyId, name = e.n, traits = e.t, boss = sp.boss, money = s[7] })
+	}, { enemyId = sp.enemyId, name = e.n, traits = e.t, boss = sp.boss, money = s[7], layerRange = sp.layer })
 	if sp.boss then
 		self:emit("boss", sp.enemyId)
 		for _, u in ipairs(self.units) do
@@ -219,7 +232,7 @@ function Battle:deploy(slotIndex)
 	local ab = f[12] or nil
 	self.money = self.money - slot.cost
 	slot.cooldown = slot.recharge
-	newUnit(self, "cat", self.catBase.x - self.cfg.SPAWN_OFFSET, {
+	newUnit(self, "cat", self.catSpawnX, {
 		hp = math.floor(f[1] * mult), kb = f[2], speed = f[3], tba = f[5], range = f[6],
 		area = f[9] == 1, al = f[13], ab = ab, targets = f[11],
 		hits = buildHits({ f[4], f[10] }, ab, mult),
@@ -554,7 +567,7 @@ function Battle:updateUnit(u)
 	end
 	if u.state == "kb" then
 		u.x = u.x - u.dir * (cfg.KB_DISTANCE / cfg.KB_FRAMES)
-		u.x = clamp(u.x, self.enemyBase.x, self.catBase.x)
+		u.x = clamp(u.x, self.enemySpawnX, self.catSpawnX)
 		u.t = u.t - 1
 		if u.t <= 0 then u.state = "move"; u.t = 0 end
 		return
@@ -562,14 +575,14 @@ function Battle:updateUnit(u)
 	if u.state == "warp" then
 		u.t = u.t - 1
 		if u.t <= 0 then
-			u.x = clamp(u.x - u.dir * (u.warpDist or 0), self.enemyBase.x, self.catBase.x)
+			u.x = clamp(u.x - u.dir * (u.warpDist or 0), self.enemySpawnX, self.catSpawnX)
 			u.state = "move"; u.t = 0
 		end
 		return
 	end
 	if u.state == "burrow" then
 		local d = math.max(1, u.speed * cfg.SPEED_SCALE)
-		u.x = clamp(u.x + u.dir * d, self.enemyBase.x, self.catBase.x)
+		u.x = clamp(u.x + u.dir * d, self.enemySpawnX, self.catSpawnX)
 		u.burrowDist = u.burrowDist - d
 		if u.burrowDist <= 0 or u.x >= self.catBase.x then u.state = "move"; u.t = 0; self:emit("proc", u, "UNBURROW") end
 		return
@@ -623,7 +636,7 @@ function Battle:updateUnit(u)
 	local speed = u.speed
 	if u.slowed > 0 then speed = math.min(speed, 1) end
 	u.x = u.x + u.dir * speed * cfg.SPEED_SCALE
-	u.x = clamp(u.x, self.enemyBase.x, self.catBase.x)
+	u.x = clamp(u.x, self.enemySpawnX, self.catSpawnX)
 end
 
 function Battle:step()

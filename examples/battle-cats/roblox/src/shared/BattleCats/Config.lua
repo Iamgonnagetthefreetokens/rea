@@ -11,7 +11,8 @@ Config.FPS = 30
 Config.MAX_STEPS_PER_RENDER = 8
 
 -- World layout (game units, same scale as the original "range" values)
-Config.BASE_MARGIN = 400          -- distance of each base from the stage edge
+Config.BASE_MARGIN = 800          -- distance of each base from the stage edge (original: 800)
+Config.SPAWN_BEHIND_BASE = 100    -- units appear this far behind their own base (original: 100)
 Config.SPEED_SCALE = 0.5          -- world units per frame per point of "speed"
 Config.STAGE_TIME_SCALE = 2       -- stage CSV spawn timings are stored in half-frames
 
@@ -20,7 +21,6 @@ Config.CAT_BASE_HP = 8000
 Config.DEFAULT_CAT_LEVEL = 20
 Config.MAX_CAT_LEVEL = 50
 Config.MAX_CATS_ON_FIELD = 50
-Config.SPAWN_OFFSET = 60          -- cats appear this far in front of the cat base
 
 -- Recharge: original raw value * 2 frames, minus the max-research reduction, floor 2 s
 Config.RECHARGE_REDUCTION = 264
@@ -49,11 +49,10 @@ Config.DEATH_FRAMES = 18
 Config.MAX_ENEMIES_FALLBACK = 20
 
 -- Visuals
-Config.UNIT_HEIGHT = 0.14         -- placeholder unit height as a fraction of the battlefield height
-Config.SPRITE_PX = 0.0017         -- real sprites: battlefield-height fraction per original art pixel
-Config.SPRITE_MAX_HEIGHT = 0.85   -- cap for giant bosses
+Config.UNIT_SCALE = 1             -- size of cats and enemies (1 = original size)
+Config.CAMERA_START_ZOOM = 0.35   -- 0 = zoomed in all the way, 1 = zoomed out all the way
 Config.SHOW_ABILITY_TEXT = true   -- pop-up text for crits, freezes, waves, barriers, ...
-Config.BOSS_SCALE = 1.45
+Config.SHOW_BASE_HP = true        -- HP numbers above the two bases
 
 Config.TRAIT_COLORS = {
 	red       = Color3 and Color3.fromRGB(214, 59, 59) or nil,

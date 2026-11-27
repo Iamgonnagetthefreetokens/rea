@@ -19,6 +19,7 @@ local Battle = require(BC:WaitForChild("Battle"))
 local UI = require(BC:WaitForChild("UI"))
 local Sprites = require(BC:WaitForChild("Sprites"))
 local SpriteAtlas = require(BC:WaitForChild("SpriteAtlas"))
+local Anim = require(BC:WaitForChild("Anim"))
 local Assets = require(BC:WaitForChild("Assets"))
 local DataFolder = BC:WaitForChild("Data")
 local Data = { Cats = require(DataFolder:WaitForChild("Cats")), Enemies = require(DataFolder:WaitForChild("Enemies")) }
@@ -287,87 +288,135 @@ startBattle = function(ci, mi, si)
 	local topBar = make("Frame", { Size = UDim2.new(1, 0, 0.08, 0), BackgroundColor3 = C.dark, BorderSizePixel = 0, ZIndex = 50, Parent = root })
 	UI.label({ Text = stage.name, Position = UDim2.new(0.01, 0, 0.1, 0), Size = UDim2.new(0.35, 0, 0.8, 0), ZIndex = 51,
 		TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(255, 255, 255), Parent = topBar })
-	local moneyLabel = UI.label({ Position = UDim2.new(0.66, 0, 0.1, 0), Size = UDim2.new(0.33, 0, 0.8, 0), ZIndex = 51,
+	local moneyLabel = UI.label({ Position = UDim2.new(0.68, 0, 0.1, 0), Size = UDim2.new(0.31, 0, 0.8, 0), ZIndex = 51,
 		TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = C.accent, Parent = topBar })
 	local pauseBtn = UI.button({ Text = "Pause", Position = UDim2.new(0.39, 0, 0.12, 0), Size = UDim2.new(0.1, 0, 0.76, 0), ZIndex = 51, Parent = topBar })
 	local speedBtn = UI.button({ Text = "x1", Position = UDim2.new(0.5, 0, 0.12, 0), Size = UDim2.new(0.07, 0, 0.76, 0), ZIndex = 51, Parent = topBar })
 
 	local field = make("Frame", { Position = UDim2.new(0, 0, 0.08, 0), Size = UDim2.new(1, 0, 0.7, 0), BorderSizePixel = 0,
 		ClipsDescendants = true, BackgroundColor3 = Color3.new(1, 1, 1), Parent = root })
-	local bgAsset = Assets.Backgrounds[stage.bg]
-	local bgColors = Backgrounds[stage.bg] or Backgrounds[0]
+	local bgColors = Backgrounds[stage.bg] or Backgrounds[0] or {}
 	local function rgb(t, fallback) return t and Color3.fromRGB(t[1], t[2], t[3]) or fallback end
-	if bgAsset then
-		make("ImageLabel", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Image = bgAsset.image, ScaleType = Enum.ScaleType.Crop, Parent = field })
-	else
-		-- the stage's real sky / ground colours (bg.csv)
-		local c = bgColors or {}
-		make("UIGradient", { Color = ColorSequence.new(rgb(c[1], Color3.fromRGB(110, 180, 255)), rgb(c[2], Color3.fromRGB(220, 240, 255))),
-			Rotation = 90, Parent = field })
-		local ground = make("Frame", { Position = UDim2.new(0, 0, 0.8, 0), Size = UDim2.new(1, 0, 0.2, 0), BorderSizePixel = 0,
-			BackgroundColor3 = Color3.new(1, 1, 1), Parent = field })
-		make("UIGradient", { Color = ColorSequence.new(rgb(c[3], Color3.fromRGB(110, 170, 70)), rgb(c[4], Color3.fromRGB(196, 160, 100))),
-			Rotation = 90, Parent = ground })
-	end
-	local GROUND = 0.86
-	local function worldX(x) return 0.04 + 0.92 * (x / battle.width) end
+	-- sky: the stage's real sky colours (bg.csv)
+	make("UIGradient", { Color = ColorSequence.new(rgb(bgColors[1], Color3.fromRGB(110, 180, 255)), rgb(bgColors[2], Color3.fromRGB(220, 240, 255))),
+		Rotation = 90, Parent = field })
 
-	local function makeBase(isCat)
-		local base = isCat and battle.catBase or battle.enemyBase
-		local atlas = SpriteAtlas.get(isCat and "kcat" or ("k" .. tostring(stage.castle)))
-		if atlas then
-			local m = atlas.meta
-			local h = math.min(0.62, m.mh * Config.SPRITE_PX)
-			local f = make("ImageLabel", { AnchorPoint = Vector2.new(isCat and 0.2 or 0.8, 1), Position = UDim2.new(worldX(base.x), 0, GROUND + 0.02, 0),
-				Size = UI.fieldSize(h, m.mw / m.mh), BackgroundTransparency = 1, ZIndex = 5, ScaleType = Enum.ScaleType.Stretch, Parent = field })
-			SpriteAtlas.apply(f, atlas)
-			SpriteAtlas.setCell(f, m, 0)
-			local lbl = UI.label({ AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, -0.02, 0), Size = UDim2.new(2.4, 0, 0.12, 0),
-				ZIndex = 8, TextColor3 = Color3.fromRGB(255, 255, 255), TextStrokeTransparency = 0, Parent = f })
-			return f, lbl
+	------------------------------------------------------------ camera (same maths as the original)
+	-- Everything on the battlefield is measured in "p" (original screen units). A stage of length L
+	-- is L * 768/2400 + 400 p wide; the view is 510 p tall fully zoomed in and up to 1530 p zoomed out.
+	local RATIO, OFF, ROAD_H, DEP = 768 / 2400, 200, 156, 4
+	local maxWp = battle.width * RATIO + OFF * 2
+	local cam = { zoom = math.clamp(Config.CAMERA_START_ZOOM or 0.35, 0, 1), cx = maxWp, W = 1000, H = 600, siz = 1, pos = 0, midh = 600 }
+	local function updateCamera()
+		local abs = field.AbsoluteSize
+		local W, H = abs.X, abs.Y
+		if not W or W < 2 or H < 2 then W, H = 1000, 1000 / UI.FIELD_ASPECT end
+		local maxSiz = H / 510
+		local minSiz = math.min(maxSiz, math.max(H / 1530, W / maxWp))
+		local siz = maxSiz * (minSiz / maxSiz) ^ cam.zoom
+		local groundH = H * 0.2 * (1 - minSiz / maxSiz)
+		local midh = H
+		if maxSiz > minSiz then midh = H + groundH * (siz - maxSiz) / (maxSiz - minSiz) end
+		-- keep the world point in the middle of the screen fixed, then stay inside the stage
+		local pos = math.clamp(W / 2 - cam.cx * siz, W - maxWp * siz, 0)
+		cam.cx = (W / 2 - pos) / siz
+		cam.W, cam.H, cam.siz, cam.pos, cam.midh = W, H, siz, pos, midh
+	end
+	updateCamera()
+	-- world x (game units) -> field X scale; p -> field scale
+	local function worldX(x) return ((x * RATIO + OFF) * cam.siz + cam.pos) / cam.W end
+	local function pX(p) return p * cam.siz / cam.W end
+	local function pY(p) return p * cam.siz / cam.H end
+	local function groundY(layer) return (cam.midh - (ROAD_H - DEP * (layer or 0)) * cam.siz) / cam.H end
+	local GROUND = groundY(0)
+
+	-- ground: the stage's ground colours below the road line
+	local ground = make("Frame", { Position = UDim2.new(0, 0, cam.midh / cam.H, 0), Size = UDim2.new(1, 0, 1, 0), BorderSizePixel = 0,
+		BackgroundColor3 = Color3.new(1, 1, 1), ZIndex = 1, Parent = field })
+	make("UIGradient", { Color = ColorSequence.new(rgb(bgColors[3], Color3.fromRGB(110, 170, 70)), rgb(bgColors[4], Color3.fromRGB(196, 160, 100))),
+		Rotation = 90, Parent = ground })
+
+	-- the stage's real background picture (768 x 510 p), tiled along the stage with its bottom on the ground line
+	local bgLayer = make("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, ZIndex = 2, Parent = field })
+	local bgEntry, bgTiles = nil, {}
+	local function buildBackground()
+		bgEntry = SpriteAtlas.get("b" .. tostring(stage.bg))
+	end
+	local function layoutBackground()
+		ground.Position = UDim2.new(0, 0, cam.midh / cam.H, 0)
+		if not bgEntry then return end
+		local m = bgEntry.meta
+		local tw, th = (m.mw or 768) * cam.siz, (m.mh or 510) * cam.siz
+		local x = cam.pos + OFF * cam.siz - tw
+		while x + tw <= 0 do x = x + tw end
+		local i = 0
+		while x < cam.W do
+			i = i + 1
+			local t = bgTiles[i]
+			if not t then
+				t = make("ImageLabel", { BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 2, ScaleType = Enum.ScaleType.Stretch, Parent = bgLayer })
+				Sprites.image(t, bgEntry)
+				bgTiles[i] = t
+			end
+			t.Visible = true
+			t.Position = UDim2.new(x / cam.W, 0, (cam.midh - th) / cam.H, 0)
+			t.Size = UDim2.new(tw / cam.W + 0.002, 0, th / cam.H, 0)
+			x = x + tw
 		end
-		local f = make("Frame", { AnchorPoint = Vector2.new(isCat and 0 or 1, 1), Position = UDim2.new(worldX(base.x), 0, GROUND, 0),
-			Size = UI.fieldSize(0.5, 0.55), BorderSizePixel = 0, ZIndex = 5,
-			BackgroundColor3 = isCat and Color3.fromRGB(250, 250, 250) or Color3.fromRGB(120, 112, 104), Parent = field },
-			{ UI.corner(0.08), UI.stroke(3) })
-		if isCat then
-			make("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0.12, 0), Size = UDim2.new(0.7, 0, 0.3, 0),
-				BackgroundColor3 = Color3.fromRGB(255, 255, 255), ZIndex = 6, Parent = f }, { UI.corner(0.4), UI.stroke(2) })
-			UI.label({ Text = "• ω •", Position = UDim2.new(0.15, 0, 0.17, 0), Size = UDim2.new(0.7, 0, 0.2, 0), ZIndex = 7, Parent = f })
+		for j = i + 1, #bgTiles do bgTiles[j].Visible = false end
+	end
+
+	-- castles: enemy castle right-aligned on its base point, cat base left-aligned (like the original)
+	local basesLayer = make("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, ZIndex = 5, Parent = field })
+	local function makeBase(isCat)
+		local entry = SpriteAtlas.get(isCat and "kcat" or ("k" .. tostring(stage.castle)))
+		local f
+		local pw, ph = 128, isCat and 258 or 256
+		if entry and entry.meta then
+			pw, ph = entry.meta.mw or entry.meta.w, entry.meta.mh or entry.meta.h
+			f = make("ImageLabel", { BackgroundTransparency = 1, ZIndex = 5, ScaleType = Enum.ScaleType.Stretch, Parent = basesLayer })
+			Sprites.image(f, entry)
 		else
-			make("Frame", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, 0), Size = UDim2.new(0.45, 0, 0.3, 0),
-				BackgroundColor3 = Color3.fromRGB(40, 30, 25), ZIndex = 6, Parent = f }, { UI.corner(0.5) })
+			f = make("Frame", { BorderSizePixel = 0, ZIndex = 5,
+				BackgroundColor3 = isCat and Color3.fromRGB(250, 250, 250) or Color3.fromRGB(120, 112, 104), Parent = basesLayer },
+				{ UI.corner(0.08), UI.stroke(3) })
+			if isCat then
+				make("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0.12, 0), Size = UDim2.new(0.7, 0, 0.3, 0),
+					BackgroundColor3 = Color3.fromRGB(255, 255, 255), ZIndex = 6, Parent = f }, { UI.corner(0.4), UI.stroke(2) })
+				UI.label({ Text = "• ω •", Position = UDim2.new(0.15, 0, 0.17, 0), Size = UDim2.new(0.7, 0, 0.2, 0), ZIndex = 7, Parent = f })
+			else
+				make("Frame", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, 0), Size = UDim2.new(0.45, 0, 0.3, 0),
+					BackgroundColor3 = Color3.fromRGB(40, 30, 25), ZIndex = 6, Parent = f }, { UI.corner(0.5) })
+			end
 		end
 		local lbl = UI.label({ AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, -0.02, 0), Size = UDim2.new(2.4, 0, 0.12, 0),
 			ZIndex = 8, TextColor3 = Color3.fromRGB(255, 255, 255), TextStrokeTransparency = 0, Parent = f })
-		return f, lbl
+		lbl.Visible = Config.SHOW_BASE_HP ~= false
+		return { frame = f, label = lbl, w = pw, h = ph, cat = isCat, shake = 0 }
+	end
+	local catBaseV, enemyBaseV
+	local function layoutBases()
+		for _, bv in ipairs({ catBaseV, enemyBaseV }) do
+			if bv then
+				local base = bv.cat and battle.catBase or battle.enemyBase
+				local x = worldX(base.x) + pX(bv.shake)
+				local w, h = pX(bv.w), pY(bv.h)
+				local bottom = groundY(0)
+				bv.frame.Size = UDim2.new(w, 0, h, 0)
+				bv.frame.Position = UDim2.new(bv.cat and x or (x - w), 0, bottom - h, 0)
+			end
+		end
 	end
 	local catBaseFrame, catBaseLabel, enemyBaseFrame, enemyBaseLabel
 	local function buildBases()
 		-- build the new towers first, and only then remove the old ones (so a failure never leaves no towers)
-		local cf, cl = makeBase(true)
-		local ef, el = makeBase(false)
-		if catBaseFrame then catBaseFrame:Destroy(); enemyBaseFrame:Destroy() end
-		catBaseFrame, catBaseLabel, enemyBaseFrame, enemyBaseLabel = cf, cl, ef, el
+		local c, e = makeBase(true), makeBase(false)
+		if catBaseV then catBaseV.frame:Destroy(); enemyBaseV.frame:Destroy() end
+		catBaseV, enemyBaseV = c, e
+		catBaseFrame, catBaseLabel, enemyBaseFrame, enemyBaseLabel = c.frame, c.label, e.frame, e.label
+		layoutBases()
 	end
 	buildBases()
-	-- the stage's real background picture, tiled across the battlefield (drawn over the colour gradient)
-	local bgTiles
-	local function buildBackground()
-		local atlas = SpriteAtlas.get("b" .. tostring(stage.bg))
-		if not atlas or bgTiles then return end
-		local m = atlas.meta
-		local tileW = (m.cw / m.ch) / UI.FIELD_ASPECT   -- tile width as a fraction of the field width
-		bgTiles = make("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, ZIndex = 1, Parent = field })
-		local x = 0
-		while x < 1 do
-			local t = make("ImageLabel", { Position = UDim2.new(x, 0, 0, 0), Size = UDim2.new(tileW, 0, 1, 0), BackgroundTransparency = 1,
-				ZIndex = 1, ScaleType = Enum.ScaleType.Stretch, Parent = bgTiles })
-			SpriteAtlas.apply(t, atlas)
-			SpriteAtlas.setCell(t, m, 0)
-			x = x + tileW
-		end
-	end
 	local unitsLayer = make("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, ZIndex = 10, Parent = field })
 	local fx = make("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, ZIndex = 40, Parent = field })
 
@@ -388,39 +437,25 @@ startBattle = function(ci, mi, si)
 	local slotUI = {}
 	for i, slot in ipairs(battle.slots) do
 		local b = UI.button({ LayoutOrder = i, Text = "", Parent = slotsFrame }, function() battle:deploy(i) end)
-		local icon = Assets.CatIcons[slot.catId .. "_" .. slot.form]
-		local nameLabel
-		if icon then
-			make("ImageLabel", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0.7, 0), Image = icon.image,
-				ScaleType = Enum.ScaleType.Fit, Parent = b })
-		else
-			nameLabel = UI.label({ Text = slot.name, Size = UDim2.new(1, 0, 0.62, 0), Parent = b })
-		end
+		local nameLabel = UI.label({ Text = slot.name, Size = UDim2.new(1, 0, 0.62, 0), Parent = b })
 		UI.label({ Text = slot.cost .. "c", Position = UDim2.new(0, 0, 0.62, 0), Size = UDim2.new(1, 0, 0.38, 0),
 			TextXAlignment = Enum.TextXAlignment.Right, Parent = b })
 		local cd = make("Frame", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 0, 1, 0), Size = UDim2.new(1, 0, 0, 0),
 			BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0.45, BorderSizePixel = 0, ZIndex = 3, Parent = b })
 		slotUI[i] = { button = b, cd = cd, nameLabel = nameLabel }
 	end
-	-- once the art is loaded, show each cat's idle frame on its deploy button
+	-- once the art is loaded, show each cat's real deploy icon on its button
 	local function addSlotIcons()
 		for i, slot in ipairs(battle.slots) do
-			local atlas = SpriteAtlas.get("c" .. slot.catId .. "_" .. slot.form)
+			local entry = SpriteAtlas.get("i" .. slot.catId .. "_" .. slot.form)
 			local ui = slotUI[i]
-			if atlas and not ui.icon then
-				local m = atlas.meta
-				local holder = make("Frame", { BackgroundTransparency = 1, Position = UDim2.new(0, 0, 0.02, 0), Size = UDim2.new(0.62, 0, 0.62, 0),
-					ZIndex = 2, Parent = ui.button })
-				local img = make("ImageLabel", { BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0),
-					Size = UDim2.new(1, 0, 1, 0), ZIndex = 2, ScaleType = Enum.ScaleType.Stretch, Parent = holder },
-					{ make("UIAspectRatioConstraint", { AspectRatio = m.mw / m.mh }) })
-				SpriteAtlas.apply(img, atlas)
-				SpriteAtlas.setCell(img, m, m.idle)
+			if entry and entry.meta and not ui.icon then
+				local m = entry.meta
+				local img = make("ImageLabel", { BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0.02, 0),
+					Size = UDim2.new(0.9, 0, 0.62, 0), ZIndex = 2, ScaleType = Enum.ScaleType.Fit, Parent = ui.button })
+				Sprites.image(img, entry)
 				ui.icon = img
-				if ui.nameLabel then
-					ui.nameLabel.Position = UDim2.new(0.45, 0, 0, 0)
-					ui.nameLabel.Size = UDim2.new(0.55, 0, 0.62, 0)
-				end
+				if ui.nameLabel then ui.nameLabel.Visible = false end
 			end
 		end
 	end
@@ -473,12 +508,15 @@ startBattle = function(ci, mi, si)
 				local surge = e.kind == "surge" or e.kind == "minisurge"
 				local color = surge and Color3.fromRGB(255, 110, 40) or Color3.fromRGB(150, 225, 255)
 				if e.side == "enemy" then color = surge and Color3.fromRGB(200, 60, 200) or Color3.fromRGB(255, 120, 150) end
-				local x1, x2 = worldX(e.x1), worldX(e.x2)
-				local h = surge and 0.34 or ((e.kind == "miniwave") and 0.12 or 0.2)
-				f = make("Frame", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(x1, 0, GROUND, 0), Size = UDim2.new(x2 - x1, 0, h, 0),
-					BackgroundColor3 = color, BorderSizePixel = 0, ZIndex = 39, Parent = fx }, { UI.corner(surge and 0.3 or 0.6) })
+				f = make("Frame", { AnchorPoint = Vector2.new(0, 1), BackgroundColor3 = color, BorderSizePixel = 0, ZIndex = 39, Parent = fx },
+					{ UI.corner(surge and 0.3 or 0.6) })
 				effectFrames[e] = f
 			end
+			local surge = e.kind == "surge" or e.kind == "minisurge"
+			local x1, x2 = worldX(e.x1), worldX(e.x2)
+			local hp = surge and 120 or ((e.kind == "miniwave") and 40 or 70)
+			f.Position = UDim2.new(x1, 0, groundY(9), 0)
+			f.Size = UDim2.new(math.max(0, x2 - x1), 0, pY(hp), 0)
 			f.BackgroundTransparency = 0.35 + 0.65 * (1 - e.t / e.life)
 		end
 		for e, f in pairs(effectFrames) do
@@ -491,7 +529,7 @@ startBattle = function(ci, mi, si)
 		for _, ev in ipairs(battle.events) do
 			local k, u = ev.kind, ev.a
 			if k == "spawn" then
-				local v = Sprites.create(u, unitsLayer, Config, Assets)
+				local v = Sprites.create(u, unitsLayer, Config, { sx = pX, sy = pY })
 				visuals[u.id] = v
 			elseif k == "hit" then
 				local v = visuals[u.id]
@@ -502,24 +540,25 @@ startBattle = function(ci, mi, si)
 			elseif k == "boss" then
 				banner("BOSS!", C.red); shake = 20
 			elseif k == "cannon" then
-				local beam = make("Frame", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(worldX(ev.a), 0, GROUND, 0),
-					Size = UDim2.new(worldX(battle.catBase.x) - worldX(ev.a), 0, 0.25, 0), BackgroundColor3 = Color3.fromRGB(255, 255, 210),
+				local beam = make("Frame", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(worldX(ev.a), 0, groundY(9), 0),
+					Size = UDim2.new(worldX(battle.catBase.x) - worldX(ev.a), 0, pY(90), 0), BackgroundColor3 = Color3.fromRGB(255, 255, 210),
 					BackgroundTransparency = 0.1, BorderSizePixel = 0, ZIndex = 41, Parent = fx }, { UI.corner(0.5) })
 				effects[#effects + 1] = { inst = beam, life = 20, kind = "fade" }
 				shake = 8
 			elseif k == "basehit" then
-				local f = (u == "enemy") and enemyBaseFrame or catBaseFrame
-				f.Rotation = (math.random() - 0.5) * 4
+				local bv = (u == "enemy") and enemyBaseV or catBaseV
+				if bv then bv.shake = 4 end
 			elseif k == "wallet" then
 				banner("Worker Cat Lv " .. ev.a, C.accent)
 			elseif k == "proc" and Config.SHOW_ABILITY_TEXT and popups < 14 then
 				local v = visuals[u.id]
 				if v and v.root.Parent then
 					popups = popups + 1
-					local l = UI.label({ Text = ev.b, AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(worldX(u.x), 0, GROUND - 0.2, 0),
+					local py = groundY(u.layer) - pY(110)
+					local l = UI.label({ Text = ev.b, AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(worldX(u.x), 0, py, 0),
 						Size = UDim2.new(0.14, 0, 0.05, 0), TextColor3 = PROC_COLORS[ev.b] or Color3.fromRGB(255, 255, 255),
 						TextStrokeTransparency = 0, ZIndex = 42, Parent = fx })
-					effects[#effects + 1] = { inst = l, life = 30, kind = "rise", y = GROUND - 0.2 - u.lane * 0.05, x = worldX(u.x) }
+					effects[#effects + 1] = { inst = l, life = 30, kind = "rise", y = py, x = worldX(u.x) }
 				end
 			end
 		end
@@ -528,20 +567,26 @@ startBattle = function(ci, mi, si)
 
 	local function render()
 		local frame = battle.frame
+		updateCamera()
+		layoutBackground()
+		for _, bv in ipairs({ catBaseV, enemyBaseV }) do
+			if bv and bv.shake ~= 0 then bv.shake = (bv.shake > 0) and -(bv.shake - 1) or -(bv.shake + 1) end
+		end
+		layoutBases()
+		local unitSize = UDim2.new(pX(Anim.Q), 0, pY(Anim.Q), 0)
 		for _, u in ipairs(battle.units) do
 			local v = visuals[u.id]
 			if v then
-				local y = GROUND - (1 - u.lane) * 0.07
-				v.root.Position = UDim2.new(worldX(u.x), 0, y, 0)
-				v.root.ZIndex = 10 + math.floor(u.lane * 20)
-				Sprites.update(v, u, frame, Config)
+				local hop = Sprites.update(v, u, frame, Config)
+				v.root.Position = UDim2.new(worldX(u.x), 0, groundY(u.layer) - pY(hop), 0)
+				v.root.Size = unitSize
+				-- deeper layers in front; enemies above cats on the same layer (as in the original)
+				v.root.ZIndex = 1 + u.layer * 2 + (u.side == "enemy" and 1 or 0)
 			end
 		end
 		renderEffects()
 		catBaseLabel.Text = UI.formatNumber(battle.catBase.hp) .. " / " .. UI.formatNumber(battle.catBase.maxHp)
 		enemyBaseLabel.Text = UI.formatNumber(battle.enemyBase.hp) .. " / " .. UI.formatNumber(battle.enemyBase.maxHp)
-		catBaseFrame.Rotation = catBaseFrame.Rotation * 0.8
-		enemyBaseFrame.Rotation = enemyBaseFrame.Rotation * 0.8
 		moneyLabel.Text = math.floor(battle.money) .. " / " .. battle:walletMax() .. " c"
 
 		for i, s in ipairs(battle.slots) do
@@ -607,7 +652,10 @@ startBattle = function(ci, mi, si)
 	local loadLabel = UI.label({ Text = "Loading art...", Size = UDim2.new(1, 0, 1, 0), ZIndex = 86, Parent = loadPanel })
 	task.spawn(function()
 		local keys, seen = { "b" .. tostring(stage.bg), "kcat", "k" .. tostring(stage.castle) }, {}
-		for _, slot in ipairs(battle.slots) do keys[#keys + 1] = "c" .. slot.catId .. "_" .. slot.form end
+		for _, slot in ipairs(battle.slots) do
+			keys[#keys + 1] = "c" .. slot.catId .. "_" .. slot.form
+			keys[#keys + 1] = "i" .. slot.catId .. "_" .. slot.form
+		end
 		for _, e in ipairs(stage.e) do
 			if not seen[e[1]] then seen[e[1]] = true; keys[#keys + 1] = "e" .. e[1] end
 		end
@@ -663,8 +711,38 @@ startBattle = function(ci, mi, si)
 		[Enum.KeyCode.One] = 1, [Enum.KeyCode.Two] = 2, [Enum.KeyCode.Three] = 3, [Enum.KeyCode.Four] = 4, [Enum.KeyCode.Five] = 5,
 		[Enum.KeyCode.Six] = 6, [Enum.KeyCode.Seven] = 7, [Enum.KeyCode.Eight] = 8, [Enum.KeyCode.Nine] = 9, [Enum.KeyCode.Zero] = 10,
 	}
+	local dragging, lastX = false, 0
+	local function zoomBy(d) cam.zoom = math.clamp(cam.zoom + d, 0, 1) end
+	local function scrollBy(px) cam.cx = cam.cx - px / cam.siz end
+	local zoomIn = UI.button({ Text = "+", Position = UDim2.new(0.58, 0, 0.12, 0), Size = UDim2.new(0.04, 0, 0.76, 0), ZIndex = 51, Parent = topBar },
+		function() zoomBy(-0.2) end)
+	local zoomOut = UI.button({ Text = "-", Position = UDim2.new(0.625, 0, 0.12, 0), Size = UDim2.new(0.04, 0, 0.76, 0), ZIndex = 51, Parent = topBar },
+		function() zoomBy(0.2) end)
+	local changedConn = UserInputService.InputChanged:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseWheel then
+			zoomBy(-0.1 * (input.Position and input.Position.Z or 0))
+		elseif dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			local x = input.Position.X
+			scrollBy(x - lastX)
+			lastX = x
+		end
+	end)
+	local endedConn = UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then dragging = false end
+	end)
 	local inputConn = UserInputService.InputBegan:Connect(function(input, processed)
 		if processed then return end
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			-- drag the battlefield to look around (like swiping in the original)
+			local fp, fs = field.AbsolutePosition, field.AbsoluteSize
+			local pos = input.Position
+			if pos and fp and fs and pos.Y >= fp.Y and pos.Y <= fp.Y + fs.Y then dragging, lastX = true, pos.X end
+			return
+		end
+		if input.KeyCode == Enum.KeyCode.Left then scrollBy(120); return end
+		if input.KeyCode == Enum.KeyCode.Right then scrollBy(-120); return end
+		if input.KeyCode == Enum.KeyCode.Equals or input.KeyCode == Enum.KeyCode.KeypadPlus then zoomBy(-0.2); return end
+		if input.KeyCode == Enum.KeyCode.Minus or input.KeyCode == Enum.KeyCode.KeypadMinus then zoomBy(0.2); return end
 		local slot = keyMap[input.KeyCode]
 		if slot then battle:deploy(slot)
 		elseif input.KeyCode == Enum.KeyCode.Q then battle:upgradeWallet()
@@ -676,6 +754,8 @@ startBattle = function(ci, mi, si)
 		battle.closed = true
 		conn:Disconnect()
 		inputConn:Disconnect()
+		changedConn:Disconnect()
+		endedConn:Disconnect()
 	end
 end
 
