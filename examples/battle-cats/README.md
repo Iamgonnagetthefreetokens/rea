@@ -75,3 +75,7 @@ python bc_database.py extracted/  db/                    # -> db/cats.csv, db/en
 ```
 
 Output on 15.7.1: 882 cats (all forms → `cats.csv`), 792 enemies (`enemies.csv`).
+
+## Roblox remake
+
+`bc_roblox.py` and `bc_roblox_assets.py` turn the decoded data into a playable 2D Roblox game. The game has 773 cats, 902 stages and a battle engine with the real spawn scripts. See [`roblox/README.md`](roblox/README.md); open `roblox/BattleCats.rbxlx` in Studio to play.

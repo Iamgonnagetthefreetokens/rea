@@ -1,0 +1,282 @@
+{
+ "Cats:401_4": {
+  "section": "Cats",
+  "key": "401_4",
+  "file": "cats_401_4.png",
+  "w": 220,
+  "h": 249,
+  "asset_id": ""
+ },
+ "Cats:754_3": {
+  "section": "Cats",
+  "key": "754_3",
+  "file": "cats_754_3.png",
+  "w": 216,
+  "h": 134,
+  "asset_id": ""
+ },
+ "Enemies:779": {
+  "section": "Enemies",
+  "key": "779",
+  "file": "enemies_779.png",
+  "w": 92,
+  "h": 101,
+  "asset_id": ""
+ },
+ "Enemies:780": {
+  "section": "Enemies",
+  "key": "780",
+  "file": "enemies_780.png",
+  "w": 130,
+  "h": 172,
+  "asset_id": ""
+ },
+ "Enemies:781": {
+  "section": "Enemies",
+  "key": "781",
+  "file": "enemies_781.png",
+  "w": 110,
+  "h": 182,
+  "asset_id": ""
+ },
+ "Enemies:782": {
+  "section": "Enemies",
+  "key": "782",
+  "file": "enemies_782.png",
+  "w": 203,
+  "h": 166,
+  "asset_id": ""
+ },
+ "Enemies:783": {
+  "section": "Enemies",
+  "key": "783",
+  "file": "enemies_783.png",
+  "w": 230,
+  "h": 255,
+  "asset_id": ""
+ },
+ "Enemies:784": {
+  "section": "Enemies",
+  "key": "784",
+  "file": "enemies_784.png",
+  "w": 134,
+  "h": 176,
+  "asset_id": ""
+ },
+ "Cats:866_2": {
+  "section": "Cats",
+  "key": "866_2",
+  "file": "cats_866_2.png",
+  "w": 145,
+  "h": 177,
+  "asset_id": ""
+ },
+ "Cats:866_1": {
+  "section": "Cats",
+  "key": "866_1",
+  "file": "cats_866_1.png",
+  "w": 127,
+  "h": 148,
+  "asset_id": ""
+ },
+ "Cats:867_2": {
+  "section": "Cats",
+  "key": "867_2",
+  "file": "cats_867_2.png",
+  "w": 116,
+  "h": 105,
+  "asset_id": ""
+ },
+ "Cats:867_1": {
+  "section": "Cats",
+  "key": "867_1",
+  "file": "cats_867_1.png",
+  "w": 90,
+  "h": 105,
+  "asset_id": ""
+ },
+ "Cats:868_2": {
+  "section": "Cats",
+  "key": "868_2",
+  "file": "cats_868_2.png",
+  "w": 97,
+  "h": 155,
+  "asset_id": ""
+ },
+ "Cats:868_1": {
+  "section": "Cats",
+  "key": "868_1",
+  "file": "cats_868_1.png",
+  "w": 95,
+  "h": 155,
+  "asset_id": ""
+ },
+ "Cats:874_2": {
+  "section": "Cats",
+  "key": "874_2",
+  "file": "cats_874_2.png",
+  "w": 150,
+  "h": 170,
+  "asset_id": ""
+ },
+ "Cats:874_1": {
+  "section": "Cats",
+  "key": "874_1",
+  "file": "cats_874_1.png",
+  "w": 85,
+  "h": 165,
+  "asset_id": ""
+ },
+ "Cats:876_1": {
+  "section": "Cats",
+  "key": "876_1",
+  "file": "cats_876_1.png",
+  "w": 127,
+  "h": 255,
+  "asset_id": ""
+ },
+ "Cats:877_2": {
+  "section": "Cats",
+  "key": "877_2",
+  "file": "cats_877_2.png",
+  "w": 256,
+  "h": 219,
+  "asset_id": ""
+ },
+ "Cats:877_1": {
+  "section": "Cats",
+  "key": "877_1",
+  "file": "cats_877_1.png",
+  "w": 237,
+  "h": 107,
+  "asset_id": ""
+ },
+ "CatIcons:401_4": {
+  "section": "CatIcons",
+  "key": "401_4",
+  "file": "caticons_401_4.png",
+  "w": 128,
+  "h": 128,
+  "asset_id": ""
+ },
+ "CatIcons:754_3": {
+  "section": "CatIcons",
+  "key": "754_3",
+  "file": "caticons_754_3.png",
+  "w": 128,
+  "h": 128,
+  "asset_id": ""
+ },
+ "CatIcons:866_2": {
+  "section": "CatIcons",
+  "key": "866_2",
+  "file": "caticons_866_2.png",
+  "w": 128,
+  "h": 128,
+  "asset_id": ""
+ },
+ "CatIcons:866_1": {
+  "section": "CatIcons",
+  "key": "866_1",
+  "file": "caticons_866_1.png",
+  "w": 128,
+  "h": 128,
+  "asset_id": ""
+ },
+ "CatIcons:867_2": {
+  "section": "CatIcons",
+  "key": "867_2",
+  "file": "caticons_867_2.png",
+  "w": 128,
+  "h": 128,
+  "asset_id": ""
+ },
+ "CatIcons:867_1": {
+  "section": "CatIcons",
+  "key": "867_1",
+  "file": "caticons_867_1.png",
+  "w": 128,
+  "h": 128,
+  "asset_id": ""
+ },
+ "CatIcons:868_2": {
+  "section": "CatIcons",
+  "key": "868_2",
+  "file": "caticons_868_2.png",
+  "w": 128,
+  "h": 128,
+  "asset_id": ""
+ },
+ "CatIcons:868_1": {
+  "section": "CatIcons",
+  "key": "868_1",
+  "file": "caticons_868_1.png",
+  "w": 128,
+  "h": 128,
+  "asset_id": ""
+ },
+ "CatIcons:874_2": {
+  "section": "CatIcons",
+  "key": "874_2",
+  "file": "caticons_874_2.png",
+  "w": 128,
+  "h": 128,
+  "asset_id": ""
+ },
+ "CatIcons:874_1": {
+  "section": "CatIcons",
+  "key": "874_1",
+  "file": "caticons_874_1.png",
+  "w": 128,
+  "h": 128,
+  "asset_id": ""
+ },
+ "CatIcons:877_2": {
+  "section": "CatIcons",
+  "key": "877_2",
+  "file": "caticons_877_2.png",
+  "w": 128,
+  "h": 128,
+  "asset_id": ""
+ },
+ "CatIcons:877_1": {
+  "section": "CatIcons",
+  "key": "877_1",
+  "file": "caticons_877_1.png",
+  "w": 128,
+  "h": 128,
+  "asset_id": ""
+ },
+ "Backgrounds:269": {
+  "section": "Backgrounds",
+  "key": "269",
+  "file": "backgrounds_269.png",
+  "w": 770,
+  "h": 512,
+  "asset_id": ""
+ },
+ "Backgrounds:270": {
+  "section": "Backgrounds",
+  "key": "270",
+  "file": "backgrounds_270.png",
+  "w": 770,
+  "h": 770,
+  "asset_id": ""
+ },
+ "Backgrounds:271": {
+  "section": "Backgrounds",
+  "key": "271",
+  "file": "backgrounds_271.png",
+  "w": 770,
+  "h": 880,
+  "asset_id": ""
+ },
+ "Backgrounds:272": {
+  "section": "Backgrounds",
+  "key": "272",
+  "file": "backgrounds_272.png",
+  "w": 770,
+  "h": 880,
+  "asset_id": ""
+ }
+}

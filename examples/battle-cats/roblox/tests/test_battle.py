@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+"""Headless test of Battle.lua with real generated data, using a real Lua 5.1
+runtime (pip install lupa). Plays stages with a simple bot.
+
+    python tests/test_battle.py
+"""
+import pathlib
+import sys
+
+from lupa import lua51
+
+ROOT = pathlib.Path(__file__).resolve().parents[1] / "src" / "shared" / "BattleCats"
+
+
+def load_module(L, path: pathlib.Path):
+    return L.execute(path.read_text("utf-8"))
+
+
+def merged(L, folder: pathlib.Path):
+    t = L.table()
+    for p in sorted(folder.glob("Part*.lua")):
+        for k, v in load_module(L, p).items():
+            t[k] = v
+    return t
+
+
+def make_env():
+    L = lua51.LuaRuntime(unpack_returned_tuples=True)
+    L.execute("math.randomseed(1234)")
+    cfg = load_module(L, ROOT / "Config.lua")
+    battle_mod = load_module(L, ROOT / "Battle.lua")
+    data = L.table(Cats=merged(L, ROOT / "Data" / "Cats"), Enemies=merged(L, ROOT / "Data" / "Enemies"))
+    chapters = {p.stem: load_module(L, p) for p in (ROOT / "Data" / "Chapters").glob("*.lua") if p.name != "init.lua"}
+    return L, cfg, battle_mod, data, chapters
+
+
+BOT = """
+return function(Battle, cfg, data, stage, level, maxFrames)
+  local lineup = {}
+  for i, e in ipairs(cfg.DEFAULT_LINEUP) do lineup[i] = { e[1], 3, level } end
+  local b = Battle.new({ config = cfg, data = data, stage = stage, lineup = lineup })
+  local maxCats, maxEnemies, spawned = 0, 0, 0
+  while not b.result and b.frame < maxFrames do
+    if b:cannonReady() then b:fireCannon() end
+    if b.walletLevel < 4 and b:walletUpgradeCost() and b.money >= b:walletUpgradeCost() + 200 then b:upgradeWallet() end
+    for i = #b.slots, 1, -1 do b:deploy(i) end
+    b:step()
+    local c, e = b:countSide("cat"), b:countSide("enemy")
+    if c > maxCats then maxCats = c end
+    if e > maxEnemies then maxEnemies = e end
+    for _, ev in ipairs(b.events) do if ev.kind == "spawn" then spawned = spawned + 1 end end
+    b.events = {}
+  end
+  return b.result or "timeout", b.frame, b.enemyBase.hp, b.catBase.hp, maxCats, maxEnemies, spawned
+end
+"""
+
+
+def main() -> int:
+    L, cfg, Battle, data, chapters = make_env()
+    bot = L.execute(BOT)
+    failures = 0
+    cases = [("EoC", 0, 0, 10), ("EoC", 0, 10, 20), ("EoC", 0, 47, 30),
+             ("RN", 0, 0, 30), ("RN", 0, 1, 30), ("RN", 5, 3, 40), ("RNA", 0, 0, 50), ("PAC", 0, 0, 20), ("PAC", 2, 0, 30)]
+    for key, m, s, level in cases:
+        stage = chapters[key].maps[m + 1].stages[s + 1]
+        res = bot(Battle, cfg, data, stage, level, 30 * 60 * 6)
+        result, frames, ebase, cbase, mc, me, spawned = res
+        print(f"{key:4} map {m:2} stage {s:2} lvl {level:2} {stage.name[:22]:22} -> {result:7} "
+              f"{frames / 30:6.1f}s  enemyBase {ebase:>7}/{stage.baseHp:<7} catBase {cbase:>5}  "
+              f"peak cats {mc:2} enemies {me:2} spawns {spawned}")
+        if result == "timeout" and spawned == 0:
+            failures += 1
+    # sanity: every stage constructs and runs 300 frames
+    count = 0
+    for key, ch in chapters.items():
+        for mp in ch.maps.values():
+            for st in mp.stages.values():
+                b = Battle.new(L.table(config=cfg, data=data, stage=st,
+                                       lineup=L.table(L.table(0, 1, 10), L.table(2, 1, 10))))
+                for _ in range(300):
+                    b.step(b)
+                count += 1
+    print(f"smoke-ran {count} stages for 300 frames each")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
