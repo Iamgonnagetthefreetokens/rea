@@ -7,7 +7,11 @@
 --   CatIcons["<catId>_<form>"] deploy-button icon
 --   Enemies[<enemyId>]       battle sprite
 --   Backgrounds[<bgId>]      stage background
+--   Atlases["<sprite key>"]  an uploaded copy of a sprite atlas PNG from assets/atlases
+--                            (e.g. Atlases["c0_1"] = "rbxassetid://123"); used instead of the
+--                            embedded pixels, so sprites work even without EditableImage
 return {
+	Atlases = {},
 	Cats = {},
 	CatIcons = {},
 	Enemies = {},

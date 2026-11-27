@@ -5,9 +5,11 @@ API in Lua 5.1 and click through every screen: title -> lineup -> stage select
 
     python tests/test_client.py
 """
+import base64
 import pathlib
 import sys
 
+import zstandard
 from lupa import lua51
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -57,6 +59,32 @@ def main() -> int:
                 make_module(M, "ModuleScript", p.stem, parent, p.read_text("utf-8"), "@" + str(p))
 
     build(SRC / "shared", M.service("ReplicatedStorage"))
+
+    # host-side codecs for the mocked EncodingService
+    host = L.table(
+        b64decode=lambda h: base64.b64decode(bytes.fromhex(h)).hex(),
+        zstd=lambda h: zstandard.ZstdDecompressor().decompress(bytes.fromhex(h)).hex(),
+    )
+    M.host = host
+    if "--no-editable" in sys.argv:  # simulate a published game without "Allow Mesh / Image APIs"
+        M.disableEditable = True
+
+    # Server side: SpriteData modules + the sprite server script, like Studio's ServerScriptService
+    sss = M.service("ServerScriptService")
+    has_sprites = (SRC / "server" / "SpriteData" / "Index.lua").exists()
+    if has_sprites:
+        build(SRC / "server", sss)
+        server_src = (SRC / "server" / "SpriteServer.server.lua").read_text("utf-8")
+        run_script = L.eval("""
+        function(M, parent, src)
+          local inst = M.newInstance("Script"); inst.Name = "SpriteServer"; inst.Parent = parent
+          local fn = assert(loadstring(src, "@SpriteServer"))
+          setfenv(fn, setmetatable({ script = inst }, { __index = _G }))
+          fn()
+        end""")
+        run_script(M, sss, server_src)
+        check_decoder(L, M)
+
     client = (SRC / "client" / "BattleCatsClient.client.lua").read_text("utf-8")
 
     L.execute(client)  # runs showTitle()
@@ -118,6 +146,8 @@ def main() -> int:
       end
       if #M.buttons(gui, "Retry") > 0 then t = i; break end
       if i == 300 then
+        local art = #M.findAll(gui, function(c) return c.ClassName == "ImageLabel" and rawget(c, "__props").ImageContent ~= nil end)
+        say("mid-battle: image labels showing embedded art = " .. art)
         one("Pause"); frames(10); one("Resume")
         M.UIS.InputBegan:Fire({ KeyCode = Enum.KeyCode.One }, false)
         M.UIS.InputBegan:Fire({ KeyCode = Enum.KeyCode.Q }, false)
@@ -138,11 +168,42 @@ def main() -> int:
     say("idle on Uncanny Legends -> defeat screen: " .. tostring(defeat))
     one("Retry"); frames(30); one("Pause"); one("Quit"); one("Back")
     say("instances created " .. M.instances .. ", alive " .. M.alive)
+    local SA = require(M.service("ReplicatedStorage").BattleCats.SpriteAtlas)
+    local withArt = #M.findAll(gui, function(c) return c.ClassName == "ImageLabel" and rawget(c, "__props").ImageContent ~= nil end)
+    say("sprites decoded: " .. SA.decoded .. ", editable images: " .. #M.editables .. ", status: " .. SA.status ..
+        ", sprite labels on screen now: " .. withArt .. ", warnings: " .. tostring(M.warnings or 0))
     return table.concat(log, "\\n")
     end
     """)
-    print(sim(M))
+    out = sim(M)
+    print(out)
+    if has_sprites and "sprites decoded: 0" in out and "--no-editable" not in sys.argv:
+        print("FAIL: no sprites were decoded")
+        return 1
     return 0
+
+
+def py_decode(b64: str):
+    raw = zstandard.ZstdDecompressor().decompress(base64.b64decode(b64))
+    w, h, n = raw[0] | raw[1] << 8, raw[2] | raw[3] << 8, raw[4]
+    pal = [raw[5 + 4 * i: 9 + 4 * i] for i in range(n + 1)]
+    off = 5 + 4 * (n + 1)
+    return w, h, b"".join(pal[c] for c in raw[off: off + w * h])
+
+
+def check_decoder(L, M):
+    """SpriteAtlas.decode (Lua) must reproduce the reference decoder byte for byte."""
+    folder = SRC / "server" / "SpriteData"
+    entry = L.execute((folder / "Cats1.lua").read_text("utf-8"))["c0_1"]
+    sa_src = (SRC / "shared" / "BattleCats" / "SpriteAtlas.lua").read_text("utf-8")
+    SA = L.eval("function(src) local fn = assert(loadstring(src)); setfenv(fn, setmetatable({ script = {} }, { __index = _G })); return fn() end")(sa_src)
+    w, h, px = SA.decode(entry.d)
+    hexpx = L.globals().buffer.tohex(px)
+    rw, rh, ref = py_decode(entry.d)
+    assert (w, h) == (rw, rh), ((w, h), (rw, rh))
+    assert bytes.fromhex(hexpx) == ref, "Lua decode differs from reference"
+    opaque = sum(1 for i in range(3, len(ref), 4) if ref[i] > 0)
+    print(f"decoder check: c0_1 {w}x{h}, {opaque} opaque pixels, Lua == Python")
 
 
 if __name__ == "__main__":

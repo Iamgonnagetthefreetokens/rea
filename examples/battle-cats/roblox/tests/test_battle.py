@@ -82,7 +82,65 @@ def main() -> int:
                     b.step(b)
                 count += 1
     print(f"smoke-ran {count} stages for 300 frames each")
+    failures += ability_test(L, cfg, Battle, data, chapters)
     return 1 if failures else 0
+
+
+ABILITY_BOT = """
+return function(Battle, cfg, data, stage, lineup, frames, tally)
+  local b = Battle.new({ config = cfg, data = data, stage = stage, lineup = lineup })
+  b.money = 99999
+  while not b.result and b.frame < frames do
+    b.money = math.max(b.money, 5000)
+    for i = #b.slots, 1, -1 do b:deploy(i) end
+    b:step()
+    for _, ev in ipairs(b.events) do
+      if ev.kind == "proc" then tally[ev.b] = (tally[ev.b] or 0) + 1 end
+    end
+    b.events = {}
+  end
+  return b.result or "timeout"
+end
+"""
+
+
+def ability_test(L, cfg, Battle, data, chapters) -> int:
+    """Lineups of ability cats against stages with ability enemies; every ability must fire."""
+    want_cat = ["freeze", "slow", "weaken", "kb", "crit", "wave", "surge", "barrierbreak", "savage", "ld", "multi", "curse"]
+    want_enemy = ["barrier", "burrow", "revive", "warp", "wave", "surge", "curse", "toxic", "dodge"]
+    by_ab = {}
+    for cid, cat in data.Cats.items():
+        for fi, f in cat.f.items():
+            if f[12]:
+                for k in f[12].keys():
+                    by_ab.setdefault(k, []).append((cid, fi))
+    lineup = []
+    for k in want_cat:
+        if k in by_ab and len(lineup) < 10:
+            lineup.append(by_ab[k][0])
+    enemy_stage = {}
+    for key, ch in chapters.items():
+        for mp in ch.maps.values():
+            for st in mp.stages.values():
+                for e in st.e.values():
+                    en = data.Enemies[e[1]]
+                    if en and en.ab:
+                        for k in en.ab.keys():
+                            enemy_stage.setdefault(k, st)
+    bot = L.execute(ABILITY_BOT)
+    tally = L.table()
+    lt = L.table(*[L.table(c, f, 50) for c, f in lineup])
+    for k in want_enemy:
+        if k in enemy_stage:
+            bot(Battle, cfg, data, enemy_stage[k], lt, 30 * 120, tally)
+    got = dict(tally.items())
+    print("ability lineup:", [(data.Cats[c].n[f], ) for c, f in lineup])
+    print("procs fired:", dict(sorted(got.items())))
+    expect = ["FREEZE", "SLOW", "WEAKEN", "KNOCKBACK", "CRITICAL", "WAVE", "BARRIER", "BURROW", "DOWN", "WARP"]
+    missing = [e for e in expect if not got.get(e)]
+    if missing:
+        print("MISSING procs:", missing)
+    return 1 if missing else 0
 
 
 if __name__ == "__main__":

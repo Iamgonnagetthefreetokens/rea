@@ -63,7 +63,10 @@ def find_png(folder: pathlib.Path, name: str, search: pathlib.Path | None) -> pa
 class Model:
     def __init__(self, folder: pathlib.Path, base: str, search: pathlib.Path | None = None):
         cut = _lines(folder / f"{base}.imgcut")
-        sheet = Image.open(find_png(folder, cut[2], search)).convert("RGBA")
+        # repacked data (e.g. BCU) can name a sibling form's sheet in the imgcut
+        # header while shipping the model's own sheet next to it: prefer that one
+        own = folder / f"{base}.png"
+        sheet = Image.open(own if own.exists() else find_png(folder, cut[2], search)).convert("RGBA")
         if sheet.size == (1, 1):
             raise ValueError(f"{cut[2]} is a 1x1 placeholder (art ships in a server pack)")
         n = int(cut[3])

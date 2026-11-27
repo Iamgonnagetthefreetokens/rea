@@ -49,7 +49,10 @@ Config.DEATH_FRAMES = 18
 Config.MAX_ENEMIES_FALLBACK = 20
 
 -- Visuals
-Config.UNIT_HEIGHT = 0.14         -- unit height as a fraction of the battlefield height
+Config.UNIT_HEIGHT = 0.14         -- placeholder unit height as a fraction of the battlefield height
+Config.SPRITE_PX = 0.0017         -- real sprites: battlefield-height fraction per original art pixel
+Config.SPRITE_MAX_HEIGHT = 0.85   -- cap for giant bosses
+Config.SHOW_ABILITY_TEXT = true   -- pop-up text for crits, freezes, waves, barriers, ...
 Config.BOSS_SCALE = 1.45
 
 Config.TRAIT_COLORS = {

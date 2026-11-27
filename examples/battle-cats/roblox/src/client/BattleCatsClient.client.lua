@@ -18,9 +18,12 @@ local Config = require(BC:WaitForChild("Config"))
 local Battle = require(BC:WaitForChild("Battle"))
 local UI = require(BC:WaitForChild("UI"))
 local Sprites = require(BC:WaitForChild("Sprites"))
+local SpriteAtlas = require(BC:WaitForChild("SpriteAtlas"))
 local Assets = require(BC:WaitForChild("Assets"))
 local DataFolder = BC:WaitForChild("Data")
 local Data = { Cats = require(DataFolder:WaitForChild("Cats")), Enemies = require(DataFolder:WaitForChild("Enemies")) }
+local Backgrounds = require(DataFolder:WaitForChild("Backgrounds"))
+SpriteAtlas.setAssets(Assets)
 local Chapters = require(DataFolder:WaitForChild("Chapters"))
 
 local make, C = UI.make, UI.Colors
@@ -292,19 +295,38 @@ startBattle = function(ci, mi, si)
 	local field = make("Frame", { Position = UDim2.new(0, 0, 0.08, 0), Size = UDim2.new(1, 0, 0.7, 0), BorderSizePixel = 0,
 		ClipsDescendants = true, BackgroundColor3 = Color3.new(1, 1, 1), Parent = root })
 	local bgAsset = Assets.Backgrounds[stage.bg]
+	local bgColors = Backgrounds[stage.bg] or Backgrounds[0]
+	local function rgb(t, fallback) return t and Color3.fromRGB(t[1], t[2], t[3]) or fallback end
 	if bgAsset then
 		make("ImageLabel", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Image = bgAsset.image, ScaleType = Enum.ScaleType.Crop, Parent = field })
 	else
-		make("UIGradient", { Color = ColorSequence.new(Color3.fromRGB(110, 180, 255), Color3.fromRGB(220, 240, 255)), Rotation = 90, Parent = field })
-		make("Frame", { Position = UDim2.new(0, 0, 0.8, 0), Size = UDim2.new(1, 0, 0.2, 0), BorderSizePixel = 0,
-			BackgroundColor3 = Color3.fromRGB(196, 160, 100), Parent = field },
-			{ make("Frame", { Size = UDim2.new(1, 0, 0.12, 0), BorderSizePixel = 0, BackgroundColor3 = Color3.fromRGB(110, 170, 70) }) })
+		-- the stage's real sky / ground colours (bg.csv)
+		local c = bgColors or {}
+		make("UIGradient", { Color = ColorSequence.new(rgb(c[1], Color3.fromRGB(110, 180, 255)), rgb(c[2], Color3.fromRGB(220, 240, 255))),
+			Rotation = 90, Parent = field })
+		local ground = make("Frame", { Position = UDim2.new(0, 0, 0.8, 0), Size = UDim2.new(1, 0, 0.2, 0), BorderSizePixel = 0,
+			BackgroundColor3 = Color3.new(1, 1, 1), Parent = field })
+		make("UIGradient", { Color = ColorSequence.new(rgb(c[3], Color3.fromRGB(110, 170, 70)), rgb(c[4], Color3.fromRGB(196, 160, 100))),
+			Rotation = 90, Parent = ground })
 	end
 	local GROUND = 0.86
 	local function worldX(x) return 0.04 + 0.92 * (x / battle.width) end
 
 	local function makeBase(isCat)
 		local base = isCat and battle.catBase or battle.enemyBase
+		local atlas = SpriteAtlas.get(isCat and "kcat" or ("k" .. tostring(stage.castle)))
+		if atlas then
+			local m = atlas.meta
+			local h = math.min(0.62, m.mh * Config.SPRITE_PX)
+			local f = make("ImageLabel", { AnchorPoint = Vector2.new(isCat and 0.2 or 0.8, 1), Position = UDim2.new(worldX(base.x), 0, GROUND + 0.02, 0),
+				Size = UDim2.new(0, 0, h, 0), BackgroundTransparency = 1, ZIndex = 5, ScaleType = Enum.ScaleType.Stretch, Parent = field },
+				{ make("UIAspectRatioConstraint", { AspectRatio = m.mw / m.mh }) })
+			SpriteAtlas.apply(f, atlas)
+			SpriteAtlas.setCell(f, m, 0)
+			local lbl = UI.label({ AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, -0.02, 0), Size = UDim2.new(2.4, 0, 0.12, 0),
+				ZIndex = 8, TextColor3 = Color3.fromRGB(255, 255, 255), TextStrokeTransparency = 0, Parent = f })
+			return f, lbl
+		end
 		local f = make("Frame", { AnchorPoint = Vector2.new(isCat and 0 or 1, 1), Position = UDim2.new(worldX(base.x), 0, GROUND, 0),
 			Size = UDim2.new(0, 0, 0.5, 0), BorderSizePixel = 0, ZIndex = 5,
 			BackgroundColor3 = isCat and Color3.fromRGB(250, 250, 250) or Color3.fromRGB(120, 112, 104), Parent = field },
@@ -321,8 +343,31 @@ startBattle = function(ci, mi, si)
 			ZIndex = 8, TextColor3 = Color3.fromRGB(255, 255, 255), TextStrokeTransparency = 0, Parent = f })
 		return f, lbl
 	end
-	local catBaseFrame, catBaseLabel = makeBase(true)
-	local enemyBaseFrame, enemyBaseLabel = makeBase(false)
+	local catBaseFrame, catBaseLabel, enemyBaseFrame, enemyBaseLabel
+	local function buildBases()
+		if catBaseFrame then catBaseFrame:Destroy(); enemyBaseFrame:Destroy() end
+		catBaseFrame, catBaseLabel = makeBase(true)
+		enemyBaseFrame, enemyBaseLabel = makeBase(false)
+	end
+	buildBases()
+	-- the stage's real background picture, tiled across the battlefield (drawn over the colour gradient)
+	local bgTiles
+	local function buildBackground()
+		local atlas = SpriteAtlas.get("b" .. tostring(stage.bg))
+		if not atlas or bgTiles then return end
+		local m = atlas.meta
+		local fieldAspect = (16 / 9) / 0.7          -- root is 16:9, the field is 70% of its height
+		local tileW = (m.cw / m.ch) / fieldAspect   -- tile width as a fraction of the field width
+		bgTiles = make("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, ZIndex = 1, Parent = field })
+		local x = 0
+		while x < 1 do
+			local t = make("ImageLabel", { Position = UDim2.new(x, 0, 0, 0), Size = UDim2.new(tileW, 0, 1, 0), BackgroundTransparency = 1,
+				ZIndex = 1, ScaleType = Enum.ScaleType.Stretch, Parent = bgTiles })
+			SpriteAtlas.apply(t, atlas)
+			SpriteAtlas.setCell(t, m, 0)
+			x = x + tileW
+		end
+	end
 	local unitsLayer = make("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, ZIndex = 10, Parent = field })
 	local fx = make("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, ZIndex = 40, Parent = field })
 
@@ -344,17 +389,40 @@ startBattle = function(ci, mi, si)
 	for i, slot in ipairs(battle.slots) do
 		local b = UI.button({ LayoutOrder = i, Text = "", Parent = slotsFrame }, function() battle:deploy(i) end)
 		local icon = Assets.CatIcons[slot.catId .. "_" .. slot.form]
+		local nameLabel
 		if icon then
 			make("ImageLabel", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0.7, 0), Image = icon.image,
 				ScaleType = Enum.ScaleType.Fit, Parent = b })
 		else
-			UI.label({ Text = slot.name, Size = UDim2.new(1, 0, 0.62, 0), Parent = b })
+			nameLabel = UI.label({ Text = slot.name, Size = UDim2.new(1, 0, 0.62, 0), Parent = b })
 		end
 		UI.label({ Text = slot.cost .. "c", Position = UDim2.new(0, 0, 0.62, 0), Size = UDim2.new(1, 0, 0.38, 0),
 			TextXAlignment = Enum.TextXAlignment.Right, Parent = b })
 		local cd = make("Frame", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 0, 1, 0), Size = UDim2.new(1, 0, 0, 0),
 			BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0.45, BorderSizePixel = 0, ZIndex = 3, Parent = b })
-		slotUI[i] = { button = b, cd = cd }
+		slotUI[i] = { button = b, cd = cd, nameLabel = nameLabel }
+	end
+	-- once the art is loaded, show each cat's idle frame on its deploy button
+	local function addSlotIcons()
+		for i, slot in ipairs(battle.slots) do
+			local atlas = SpriteAtlas.get("c" .. slot.catId .. "_" .. slot.form)
+			local ui = slotUI[i]
+			if atlas and not ui.icon then
+				local m = atlas.meta
+				local holder = make("Frame", { BackgroundTransparency = 1, Position = UDim2.new(0, 0, 0.02, 0), Size = UDim2.new(0.62, 0, 0.62, 0),
+					ZIndex = 2, Parent = ui.button })
+				local img = make("ImageLabel", { BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0),
+					Size = UDim2.new(1, 0, 1, 0), ZIndex = 2, ScaleType = Enum.ScaleType.Stretch, Parent = holder },
+					{ make("UIAspectRatioConstraint", { AspectRatio = m.mw / m.mh }) })
+				SpriteAtlas.apply(img, atlas)
+				SpriteAtlas.setCell(img, m, m.idle)
+				ui.icon = img
+				if ui.nameLabel then
+					ui.nameLabel.Position = UDim2.new(0.45, 0, 0, 0)
+					ui.nameLabel.Size = UDim2.new(0.55, 0, 0.62, 0)
+				end
+			end
+		end
 	end
 
 	-- pause overlay
@@ -385,6 +453,38 @@ startBattle = function(ci, mi, si)
 		effects[#effects + 1] = { inst = l, life = 45, kind = "banner" }
 	end
 	local shake = 0
+	local popups = 0
+	local PROC_COLORS = {
+		CRITICAL = Color3.fromRGB(255, 220, 60), FREEZE = Color3.fromRGB(140, 210, 255), SLOW = Color3.fromRGB(200, 170, 255),
+		WEAKEN = Color3.fromRGB(200, 200, 200), KNOCKBACK = Color3.fromRGB(255, 170, 90), WAVE = Color3.fromRGB(140, 230, 255),
+		["MINI WAVE"] = Color3.fromRGB(140, 230, 255), SURGE = Color3.fromRGB(255, 120, 60), ["MINI SURGE"] = Color3.fromRGB(255, 120, 60),
+		BARRIER = Color3.fromRGB(120, 180, 255), BREAK = Color3.fromRGB(255, 255, 255), CURSE = Color3.fromRGB(190, 110, 220),
+		WARP = Color3.fromRGB(120, 255, 200), SAVAGE = Color3.fromRGB(255, 80, 80), DODGE = Color3.fromRGB(230, 230, 230),
+		SURVIVE = Color3.fromRGB(255, 240, 160), REVIVE = Color3.fromRGB(190, 110, 220), TOXIC = Color3.fromRGB(150, 230, 90),
+	}
+	-- battle.effects (waves, surges) -> frames
+	local effectFrames = {}
+	local function renderEffects()
+		local seen = {}
+		for _, e in ipairs(battle.effects) do
+			seen[e] = true
+			local f = effectFrames[e]
+			if not f then
+				local surge = e.kind == "surge" or e.kind == "minisurge"
+				local color = surge and Color3.fromRGB(255, 110, 40) or Color3.fromRGB(150, 225, 255)
+				if e.side == "enemy" then color = surge and Color3.fromRGB(200, 60, 200) or Color3.fromRGB(255, 120, 150) end
+				local x1, x2 = worldX(e.x1), worldX(e.x2)
+				local h = surge and 0.34 or ((e.kind == "miniwave") and 0.12 or 0.2)
+				f = make("Frame", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(x1, 0, GROUND, 0), Size = UDim2.new(x2 - x1, 0, h, 0),
+					BackgroundColor3 = color, BorderSizePixel = 0, ZIndex = 39, Parent = fx }, { UI.corner(surge and 0.3 or 0.6) })
+				effectFrames[e] = f
+			end
+			f.BackgroundTransparency = 0.35 + 0.65 * (1 - e.t / e.life)
+		end
+		for e, f in pairs(effectFrames) do
+			if not seen[e] then f:Destroy(); effectFrames[e] = nil end
+		end
+	end
 
 	local visuals = {}
 	local function processEvents()
@@ -412,6 +512,15 @@ startBattle = function(ci, mi, si)
 				f.Rotation = (math.random() - 0.5) * 4
 			elseif k == "wallet" then
 				banner("Worker Cat Lv " .. ev.a, C.accent)
+			elseif k == "proc" and Config.SHOW_ABILITY_TEXT and popups < 14 then
+				local v = visuals[u.id]
+				if v and v.root.Parent then
+					popups = popups + 1
+					local l = UI.label({ Text = ev.b, AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(worldX(u.x), 0, GROUND - 0.2, 0),
+						Size = UDim2.new(0.14, 0, 0.05, 0), TextColor3 = PROC_COLORS[ev.b] or Color3.fromRGB(255, 255, 255),
+						TextStrokeTransparency = 0, ZIndex = 42, Parent = fx })
+					effects[#effects + 1] = { inst = l, life = 30, kind = "rise", y = GROUND - 0.2 - u.lane * 0.05, x = worldX(u.x) }
+				end
 			end
 		end
 		battle.events = {}
@@ -423,40 +532,12 @@ startBattle = function(ci, mi, si)
 			local v = visuals[u.id]
 			if v then
 				local y = GROUND - (1 - u.lane) * 0.07
-				local rot, bob, size = 0, 0, 1
-				if u.state == "move" then
-					local s = math.sin(frame * 0.35 + u.id)
-					bob = math.abs(s) * 0.05
-					rot = s * 4
-				elseif u.state == "attack" then
-					if u.t < u.fore then rot = u.dir * 12 * (u.t / u.fore)
-					else rot = -u.dir * 14 * math.max(0, 1 - (u.t - u.fore) / 8) end
-				elseif u.state == "kb" then
-					rot = -u.dir * 25
-					bob = 0.15 * math.sin(math.pi * u.t / Config.KB_FRAMES)
-				elseif u.state == "dead" then
-					local p = 1 - u.t / Config.DEATH_FRAMES
-					bob = p * 0.6
-					size = 1 - p * 0.6
-				end
 				v.root.Position = UDim2.new(worldX(u.x), 0, y, 0)
 				v.root.ZIndex = 10 + math.floor(u.lane * 20)
-				v.body.Rotation = rot
-				v.body.Position = UDim2.new(0.5, 0, 1 - bob, 0)
-				v.body.AnchorPoint = Vector2.new(0.5, 1)
-				v.body.Size = v.isImage and UDim2.new(size, 0, size, 0) or UDim2.new(0.9 * size, 0, 0.8 * size, 0)
-				if v.flash > 0 then
-					v.flash = v.flash - 1
-					if v.isImage then v.body.ImageColor3 = Color3.fromRGB(255, 140, 140)
-					else v.tint.BackgroundColor3 = Color3.fromRGB(255, 140, 140) end
-				else
-					if v.isImage then v.body.ImageColor3 = Color3.new(1, 1, 1)
-					elseif v.baseColor then v.tint.BackgroundColor3 = v.baseColor end
-				end
-				v.hp.Visible = u.hp < u.maxHp and u.state ~= "dead"
-				v.hpFill.Size = UDim2.new(math.max(0, u.hp / u.maxHp), 0, 1, 0)
+				Sprites.update(v, u, frame, Config)
 			end
 		end
+		renderEffects()
 		catBaseLabel.Text = UI.formatNumber(battle.catBase.hp) .. " / " .. UI.formatNumber(battle.catBase.maxHp)
 		enemyBaseLabel.Text = UI.formatNumber(battle.enemyBase.hp) .. " / " .. UI.formatNumber(battle.enemyBase.maxHp)
 		catBaseFrame.Rotation = catBaseFrame.Rotation * 0.8
@@ -481,7 +562,14 @@ startBattle = function(ci, mi, si)
 			local e = effects[i]
 			e.life = e.life - 1
 			if e.kind == "fade" then e.inst.BackgroundTransparency = 1 - e.life / 20 end
-			if e.life <= 0 then e.inst:Destroy(); table.remove(effects, i) end
+			if e.kind == "rise" then
+				e.inst.Position = UDim2.new(e.x, 0, e.y - (30 - e.life) * 0.003, 0)
+				e.inst.TextTransparency = math.max(0, 1 - e.life / 12)
+			end
+			if e.life <= 0 then
+				if e.kind == "rise" then popups = popups - 1 end
+				e.inst:Destroy(); table.remove(effects, i)
+			end
 		end
 		if shake > 0 then
 			shake = shake - 1
@@ -512,8 +600,35 @@ startBattle = function(ci, mi, si)
 			BackgroundColor3 = C.panel, Parent = panel }, showStageSelect)
 	end
 
+	-- load the real art for this battle (lineup cats, stage enemies, both castles)
+	local ready = false
+	local loadPanel = UI.panel({ AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.4, 0), Size = UDim2.new(0.36, 0, 0.16, 0),
+		ZIndex = 85, Parent = root })
+	local loadLabel = UI.label({ Text = "Loading art...", Size = UDim2.new(1, 0, 1, 0), ZIndex = 86, Parent = loadPanel })
+	task.spawn(function()
+		local keys, seen = { "b" .. tostring(stage.bg), "kcat", "k" .. tostring(stage.castle) }, {}
+		for _, slot in ipairs(battle.slots) do keys[#keys + 1] = "c" .. slot.catId .. "_" .. slot.form end
+		for _, e in ipairs(stage.e) do
+			if not seen[e[1]] then seen[e[1]] = true; keys[#keys + 1] = "e" .. e[1] end
+		end
+		local ok, err = pcall(SpriteAtlas.load, keys, function(done, total)
+			if total > 0 then loadLabel.Text = string.format("Loading art %d / %d", done, total) end
+		end)
+		if not ok then warn("[BattleCats] sprite loading failed: " .. tostring(err)) end
+		if battle.closed then return end
+		if SpriteAtlas.status ~= "ok" and SpriteAtlas.status ~= "unknown" then
+			warn("[BattleCats] using placeholder art (" .. tostring(SpriteAtlas.status) .. "). See SETUP-GUIDE: enable 'Allow Mesh / Image APIs'.")
+		end
+		buildBackground()
+		buildBases()
+		addSlotIcons()
+		loadPanel:Destroy()
+		ready = true
+	end)
+
 	local stepDt = 1 / Config.FPS
 	local conn = RunService.RenderStepped:Connect(function(dt)
+		if not ready then return end
 		if not battle.paused and not battle.result then
 			acc = acc + dt * speed
 			local steps = 0

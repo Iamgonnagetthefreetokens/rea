@@ -32,6 +32,41 @@ UDim2 = { new = function(xs, xo, ys, yo)
 	return vtype("UDim2", { X = UDim.new(xs, xo), Y = UDim.new(ys, yo) })
 end }
 Vector2 = { new = function(x, y) return vtype("Vector2", { X = x or 0, Y = y or 0 }) end }
+Vector2.zero = Vector2.new(0, 0)
+
+-- Luau `buffer` library on plain Lua tables (0-based bytes)
+buffer = {}
+function buffer.create(n) local b = { __len = n }; return b end
+function buffer.len(b) return b.__len end
+function buffer.readu8(b, o) assert(o >= 0 and o < b.__len, "buffer read out of range"); return b[o] or 0 end
+function buffer.writeu8(b, o, v) assert(o >= 0 and o < b.__len, "buffer write out of range"); b[o] = v % 256 end
+function buffer.readu16(b, o) return buffer.readu8(b, o) + 256 * buffer.readu8(b, o + 1) end
+function buffer.readu32(b, o)
+	return buffer.readu8(b, o) + 256 * buffer.readu8(b, o + 1) + 65536 * buffer.readu8(b, o + 2) + 16777216 * buffer.readu8(b, o + 3)
+end
+function buffer.writeu32(b, o, v)
+	for i = 0, 3 do buffer.writeu8(b, o + i, math.floor(v / 256 ^ i) % 256) end
+end
+function buffer.fromstring(s)
+	local b = buffer.create(#s)
+	for i = 1, #s do b[i - 1] = string.byte(s, i) end
+	return b
+end
+function buffer.tohex(b)
+	local t = {}
+	for i = 0, b.__len - 1 do t[#t + 1] = string.format("%02x", b[i] or 0) end
+	return table.concat(t)
+end
+function buffer.fromhex(h)
+	local b = buffer.create(#h / 2)
+	for i = 0, b.__len - 1 do b[i] = tonumber(string.sub(h, 2 * i + 1, 2 * i + 2), 16) end
+	return b
+end
+
+-- Content datatype
+Content = { fromObject = function(o) return vtype("Content", { Object = o }) end }
+M.editables = {}
+warn = function(...) M.warnings = (M.warnings or 0) + 1; M.lastWarning = table.concat({ ... }, " ") end
 Vector3 = { new = function(x, y, z) return vtype("Vector3", { X = x, Y = y, Z = z }) end }
 Color3 = {
 	new = function(r, g, b) return vtype("Color3", { R = r, G = g, B = b }) end,
@@ -97,6 +132,9 @@ Inst.__index = function(self, k)
 		return ch[prop]
 	end end
 	if k == "CFrame" then return CFrame.new(0, 0, 0) end
+	if k == "InvokeServer" and p.ClassName == "RemoteFunction" then
+		return function(s, ...) return p.OnServerInvoke(M.Players.LocalPlayer, ...) end
+	end
 	if k == "Position" and (p.ClassName == "Part") then return Vector3.new(0, 0, 0) end
 	for _, c in ipairs(rawget(self, "__children")) do if c.Name == k then return c end end
 	error("mock: unknown member '" .. tostring(k) .. "' of " .. p.ClassName, 2)
@@ -163,12 +201,33 @@ workspace = M.newInstance("Workspace")
 rawget(workspace, "__props").CurrentCamera = M.newInstance("Camera")
 game = { GetService = function(_, n) return service(n) end }
 
+-- EncodingService: base64 + zstd are done by the host (Python) via hex strings
+local enc = service("EncodingService")
+rawget(enc, "__props").Base64Decode = function(_, b) return buffer.fromhex(M.host.b64decode(buffer.tohex(b))) end
+rawget(enc, "__props").DecompressBuffer = function(_, b, algo)
+	assert(tostring(algo) == "Enum.CompressionAlgorithm.Zstd", "unexpected algorithm " .. tostring(algo))
+	return buffer.fromhex(M.host.zstd(buffer.tohex(b)))
+end
+-- AssetService:CreateEditableImage
+rawget(service("AssetService"), "__props").CreateEditableImage = function(_, opts)
+	if M.disableEditable then error("EditableImage APIs are not enabled") end
+	local img = M.newInstance("EditableImage")
+	rawget(img, "__props").Size = opts.Size
+	rawget(img, "__props").WritePixelsBuffer = function(s, pos, size, buf)
+		assert(size.X * size.Y * 4 == buffer.len(buf), "pixel buffer size mismatch")
+		rawset(s, "__pixels", buf)
+	end
+	M.editables[#M.editables + 1] = img
+	return img
+end
+
 -- task scheduler
 M.queue = {}
 task = {
 	defer = function(fn, ...) table.insert(M.queue, { t = 0, fn = fn, args = { ... } }) end,
 	delay = function(t, fn, ...) table.insert(M.queue, { t = t, fn = fn, args = { ... } }) end,
 	wait = function() return 0 end,
+	spawn = function(fn, ...) fn(...) end,
 }
 function M.runTasks(dt)
 	local q = M.queue

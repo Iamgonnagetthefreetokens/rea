@@ -4,16 +4,32 @@ Battle simulation (pure Lua, no Roblox APIs, so it can be unit-tested outside St
 World axis: the enemy base sits on the left (small x), the cat base on the right.
 Cats walk left (dir = -1), enemies walk right (dir = +1). One call to step()
 advances one 30 fps game frame. The renderer reads `battle.units`,
-`battle.enemyBase`, `battle.catBase`, and drains `battle.events`.
+`battle.effects`, `battle.enemyBase`, `battle.catBase`, and drains `battle.events`.
 
-Stat layout (generated Data modules):
-  cat form   = { hp, kb, speed, atk, cooldown, range, cost, recharge, area, foreswing, traits }
-  enemy .s   = { hp, kb, speed, atk, cooldown, range, money, area, foreswing }
-  stage .e   = { enemyId, count(0=inf), first, respawnMin, respawnMax, baseHpTrigger%, boss, mag%, layerFront, layerBack }
+Stat layout (generated Data modules, see bc_roblox.py):
+  cat form = { hp, kb, speed, atk, tba, range, cost, recharge, area, pre, targetTraits, abilities|false, animLen }
+  enemy    = { n = name, s = { hp, kb, speed, atk, tba, range, money, area, pre }, t = traits, ab = abilities|false, al = animLen }
+  stage .e = { enemyId, count(0=inf), first, respawnMin, respawnMax, baseHpTrigger%, boss, mag%, layerFront, layerBack }
+
+Abilities follow the original game / BCU rules:
+  trait-based (need the target to have one of the cat's traits, and are disabled by curse):
+    strong (x1.5 dealt, x0.5 taken), massive (x3), insane (x5), resist (x0.25 taken), tough (x1/6 taken),
+    only (attacks only those traits), kb / freeze / slow / weaken procs
+  always: crit (x2, pierces metal), savage, wave / mini wave, surge / mini surge, long distance,
+    multi-hit, base destroyer (x4 to bases), barrier breaker, zombie/witch/eva killer, metal body,
+    bounty (x2 money), survive, strengthen, dodge, immunities
+  enemies: barrier, burrow, revive, warp, curse, toxic, plus all of the above procs
 ]]
 
 local Battle = {}
 Battle.__index = Battle
+
+local WAVE_REACH = 332.5    -- first wave segment, then +200 per level
+local WAVE_STEP = 200
+local WAVE_WIDTH = 400
+local SURGE_WIDTH = 250
+local SURGE_TICK = 20
+local EFFECT_FRAMES = 18
 
 local function clamp(v, lo, hi)
 	if v < lo then return lo end
@@ -21,9 +37,20 @@ local function clamp(v, lo, hi)
 	return v
 end
 
-local function levelMultiplier(level)
-	-- Simplified original growth: +20% of base per level
-	return 1 + 0.2 * (level - 1)
+local function toSet(list)
+	local s = {}
+	if list then for _, v in ipairs(list) do s[v] = true end end
+	return s
+end
+
+-- Level multiplier from the unit's growth table (unitlevel.csv: % of base per level, in blocks of 10)
+function Battle.levelMultiplier(growth, level)
+	local m = 1
+	for l = 1, (level or 1) - 1 do
+		local g = growth and growth[math.floor((l - 1) / 10) + 1] or 20
+		m = m + (g or 20) / 100
+	end
+	return m
 end
 
 function Battle.new(opts)
@@ -37,21 +64,22 @@ function Battle.new(opts)
 	self.frame = 0
 	self.width = stage.width
 	self.units = {}
+	self.effects = {}
 	self.nextId = 1
 	self.events = {}
 	self.result = nil
 	self.paused = false
 
 	self.enemyBase = { x = cfg.BASE_MARGIN, hp = stage.baseHp, maxHp = stage.baseHp }
-	self.catBase = { x = stage.width - cfg.BASE_MARGIN, hp = cfg.CAT_BASE_HP, maxHp = cfg.CAT_BASE_HP }
+	self.catBase = { x = stage.width - cfg.BASE_MARGIN, hp = opts.catBaseHp or cfg.CAT_BASE_HP, maxHp = opts.catBaseHp or cfg.CAT_BASE_HP }
 
 	self.walletLevel = 1
 	self.money = 0
 	self.cannon = 0
 
-	-- Lineup slots
+	-- Lineup slots: { catId, formIndex, level }
 	self.slots = {}
-	for i, entry in ipairs(opts.lineup) do
+	for _, entry in ipairs(opts.lineup) do
 		local cat = self.data.Cats[entry[1]]
 		if cat then
 			local formIndex = clamp(entry[2] or 1, 1, #cat.f)
@@ -62,6 +90,7 @@ function Battle.new(opts)
 				catId = entry[1], form = formIndex, level = level,
 				name = cat.n[formIndex] or cat.n[1] or ("Cat " .. entry[1]),
 				cost = f[7], recharge = recharge, cooldown = 0, stats = f,
+				mult = Battle.levelMultiplier(cat.g, level),
 			}
 		end
 	end
@@ -89,6 +118,19 @@ function Battle:emit(kind, a, b)
 	self.events[#self.events + 1] = { kind = kind, a = a, b = b }
 end
 
+function Battle:roll(chance)
+	return chance and chance > 0 and self.random(1, 100) <= chance
+end
+
+local function alive(u)
+	return u.state ~= "dead" and u.state ~= "revive"
+end
+
+-- can be hit / targeted
+local function targetable(u)
+	return u.state ~= "dead" and u.state ~= "revive" and u.state ~= "burrow" and u.state ~= "warp"
+end
+
 function Battle:countSide(side)
 	local n = 0
 	for _, u in ipairs(self.units) do
@@ -97,15 +139,35 @@ function Battle:countSide(side)
 	return n
 end
 
-local function newUnit(self, side, x, stats, extra)
+--[[ st = { hp, kb, speed, range, area, tba, al, hits = {{atk, pre, procs}}, ab, traits, targets } ]]
+local function newUnit(self, side, x, st, extra)
+	local ab = st.ab or {}
+	local hits, lastPre = st.hits, 0
+	for _, h in ipairs(hits) do
+		h[2] = math.max(1, h[2])
+		if h[2] > lastPre then lastPre = h[2] end
+	end
+	local tba = st.tba or 0
+	local al = (st.al and st.al > 0) and st.al or (lastPre + 8)
+	local animEnd = math.max(lastPre + 1, al)
+	local interval = lastPre + math.max(tba - 1, al - lastPre)
 	local u = {
 		id = self.nextId, side = side, x = x,
 		dir = (side == "cat") and -1 or 1,
-		hp = stats.hp, maxHp = stats.hp, kb = math.max(1, stats.kb), kbTaken = 0,
-		speed = stats.speed, atk = stats.atk, range = stats.range,
-		fore = math.max(1, stats.fore), cycle = math.max(stats.fore + stats.cooldown, stats.fore + 10),
-		area = stats.area, state = "move", t = 0, lane = self.random(0, 100) / 100,
+		hp = st.hp, maxHp = st.hp, kb = math.max(1, st.kb),
+		speed = st.speed, range = st.range, area = st.area,
+		hits = hits, atk = hits[1][1], fore = hits[1][2], lastPre = lastPre,
+		animEnd = animEnd, cdAfter = math.max(0, interval - animEnd), cd = 0,
+		ab = ab, imm = toSet(ab.imm), traitSet = toSet(st.traits), targets = st.targets or {},
+		state = "move", t = 0, lane = self.random(0, 100) / 100,
+		frozen = 0, slowed = 0, weakened = 0, weakMult = 100, cursed = 0, dodging = 0,
+		strengthened = false, survived = false,
+		barrier = ab.barrier or 0,
+		burrowLeft = ab.burrow and ab.burrow[1] or 0,
+		reviveLeft = ab.revive and ab.revive[1] or 0,
 	}
+	-- legacy field used by older renderers
+	u.cycle = animEnd + u.cdAfter
 	for k, v in pairs(extra) do u[k] = v end
 	self.nextId = self.nextId + 1
 	self.units[#self.units + 1] = u
@@ -113,18 +175,35 @@ local function newUnit(self, side, x, stats, extra)
 	return u
 end
 
+local function buildHits(base, ab, mult)
+	if ab and ab.multi then
+		local hits = {}
+		for i, h in ipairs(ab.multi) do
+			hits[i] = { math.floor(h[1] * mult), h[2], h[3] == 1 }
+		end
+		-- a multi-hit unit whose flags are all zero still applies abilities on hit 1
+		local any = false
+		for _, h in ipairs(hits) do any = any or h[3] end
+		if not any then hits[1][3] = true end
+		return hits
+	end
+	return { { math.floor(base[1] * mult), base[2], true } }
+end
+
 function Battle:spawnEnemy(sp)
 	local e = self.data.Enemies[sp.enemyId]
 	if not e then return end
 	local s, m = e.s, sp.mag / 100
+	local ab = e.ab or nil
 	newUnit(self, "enemy", self.enemyBase.x, {
-		hp = math.max(1, math.floor(s[1] * m)), kb = s[2], speed = s[3],
-		atk = math.floor(s[4] * m), cooldown = s[5], range = s[6], area = s[8] == 1, fore = s[9],
+		hp = math.max(1, math.floor(s[1] * m)), kb = s[2], speed = s[3], tba = s[5], range = s[6],
+		area = s[8] == 1, al = e.al, ab = ab, traits = e.t,
+		hits = buildHits({ s[4], s[9] }, ab, m),
 	}, { enemyId = sp.enemyId, name = e.n, traits = e.t, boss = sp.boss, money = s[7] })
 	if sp.boss then
 		self:emit("boss", sp.enemyId)
 		for _, u in ipairs(self.units) do
-			if u.side == "cat" and u.state ~= "dead" and u.x - self.enemyBase.x < self.cfg.BOSS_SHOCK_RANGE then
+			if u.side == "cat" and targetable(u) and u.x - self.enemyBase.x < self.cfg.BOSS_SHOCK_RANGE then
 				self:knockback(u)
 			end
 		end
@@ -136,12 +215,14 @@ function Battle:deploy(slotIndex)
 	if not slot or self.result then return false end
 	if slot.cooldown > 0 or self.money < slot.cost then return false end
 	if self:countSide("cat") >= self.cfg.MAX_CATS_ON_FIELD then return false end
-	local f, mult = slot.stats, levelMultiplier(slot.level)
+	local f, mult = slot.stats, slot.mult
+	local ab = f[12] or nil
 	self.money = self.money - slot.cost
 	slot.cooldown = slot.recharge
 	newUnit(self, "cat", self.catBase.x - self.cfg.SPAWN_OFFSET, {
-		hp = math.floor(f[1] * mult), kb = f[2], speed = f[3], atk = math.floor(f[4] * mult),
-		cooldown = f[5], range = f[6], area = f[9] == 1, fore = f[10],
+		hp = math.floor(f[1] * mult), kb = f[2], speed = f[3], tba = f[5], range = f[6],
+		area = f[9] == 1, al = f[13], ab = ab, targets = f[11],
+		hits = buildHits({ f[4], f[10] }, ab, mult),
 	}, { catId = slot.catId, form = slot.form, name = slot.name, traits = f[11] })
 	return true
 end
@@ -159,6 +240,10 @@ function Battle:upgradeWallet()
 	return true
 end
 
+function Battle:walletMax()
+	return self.cfg.WALLET.maxMoney[self.walletLevel]
+end
+
 function Battle:cannonReady()
 	return self.cannon >= self.cfg.CANNON_CHARGE_FRAMES
 end
@@ -168,7 +253,11 @@ function Battle:fireCannon()
 	self.cannon = 0
 	local reach = self.catBase.x - self.cfg.CANNON_RANGE
 	for _, u in ipairs(self.units) do
-		if u.side == "enemy" and u.state ~= "dead" and u.x >= reach then
+		if u.side == "enemy" and targetable(u) and u.x >= reach then
+			if u.barrier > 0 then
+				u.barrier = 0
+				self:emit("proc", u, "BREAK")
+			end
 			self:damage(u, self.cfg.CANNON_DAMAGE, true)
 		end
 	end
@@ -177,31 +266,158 @@ function Battle:fireCannon()
 end
 
 function Battle:knockback(u)
-	if u.state == "dead" then return end
+	if not targetable(u) then return end
 	u.state = "kb"
 	u.t = self.cfg.KB_FRAMES
+	u.frozen = 0
 	self:emit("kb", u)
 end
 
-function Battle:damage(u, amount, forceKb)
-	if u.state == "dead" then return end
+-- Does the cat in this exchange get its trait-based abilities?
+function Battle:effective(a, t)
+	local cat, enemy = a, t
+	if a.side == "enemy" then cat, enemy = t, a end
+	if cat.cursed > 0 then return false end
+	for _, tr in ipairs(cat.targets) do
+		if enemy.traitSet[tr] then return true end
+	end
+	return false
+end
+
+function Battle:damage(u, amount, forceKb, src)
+	if not alive(u) then return end
 	local before = u.hp
 	u.hp = u.hp - amount
 	self:emit("hit", u, amount)
 	if u.hp <= 0 then
+		local sv = u.ab.survive
+		if sv and not u.survived and before > 1 and self:roll(sv) then
+			u.survived = true
+			u.hp = 1
+			self:emit("proc", u, "SURVIVE")
+			self:knockback(u)
+			return
+		end
 		u.hp = 0
+		local zkilled = src and src.ab.zkill and u.traitSet.zombie
+		if u.reviveLeft ~= 0 and not zkilled then
+			u.reviveLeft = u.reviveLeft - 1
+			u.state = "revive"
+			u.t = math.max(1, u.ab.revive[2])
+			self:emit("proc", u, "DOWN")
+			return
+		end
 		u.state = "dead"
 		u.t = self.cfg.DEATH_FRAMES
 		if u.side == "enemy" and u.money then
-			self.money = math.min(self.money + math.floor(u.money * self.cfg.KILL_MONEY_SCALE), self:walletMax())
+			local gain = u.money * self.cfg.KILL_MONEY_SCALE
+			if src and src.ab.bounty then gain = gain * 2 end
+			self.money = math.min(self.money + math.floor(gain), self:walletMax())
 		end
 		self:emit("death", u)
 		return
+	end
+	local st = u.ab.strengthen
+	if st and not u.strengthened and u.hp <= u.maxHp * st[1] / 100 then
+		u.strengthened = true
+		self:emit("proc", u, "STRENGTHEN")
 	end
 	-- Knockback each time HP crosses a maxHp/kb threshold
 	local step = u.maxHp / u.kb
 	local crossed = math.floor((u.maxHp - u.hp) / step) > math.floor((u.maxHp - before) / step)
 	if crossed or forceKb then self:knockback(u) end
+end
+
+function Battle:outgoing(a, atk)
+	local dmg = atk
+	if a.weakened > 0 then dmg = dmg * a.weakMult / 100 end
+	if a.strengthened then dmg = dmg * (1 + a.ab.strengthen[2] / 100) end
+	return dmg
+end
+
+function Battle:applyProcs(a, t, eff)
+	local ab, imm = a.ab, t.imm
+	local status = (a.side == "enemy") or eff
+	if status then
+		if ab.freeze and not imm.freeze and self:roll(ab.freeze[1]) then
+			t.frozen = ab.freeze[2]; self:emit("proc", t, "FREEZE")
+		end
+		if ab.slow and not imm.slow and self:roll(ab.slow[1]) then
+			t.slowed = ab.slow[2]; self:emit("proc", t, "SLOW")
+		end
+		if ab.weaken and not imm.weaken and self:roll(ab.weaken[1]) then
+			t.weakened = ab.weaken[2]; t.weakMult = ab.weaken[3]; self:emit("proc", t, "WEAKEN")
+		end
+		if ab.curse and not imm.curse and t.side == "cat" and self:roll(ab.curse[1]) then
+			t.cursed = ab.curse[2]; self:emit("proc", t, "CURSE")
+		end
+	end
+	if ab.toxic and not imm.toxic and t.side == "cat" and self:roll(ab.toxic[1]) then
+		self:emit("proc", t, "TOXIC")
+		self:damage(t, math.max(1, math.floor(t.maxHp * ab.toxic[2] / 100)), false, a)
+		if not targetable(t) then return end
+	end
+	if ab.warp and not imm.warp and t.side == "cat" and self:roll(ab.warp[1]) then
+		t.state = "warp"; t.t = math.max(1, ab.warp[2]); t.warpDist = ab.warp[3]
+		self:emit("proc", t, "WARP")
+		return
+	end
+	if status and ab.kb and not imm.kb and self:roll(ab.kb) then
+		self:emit("proc", t, "KNOCKBACK")
+		self:knockback(t)
+	end
+end
+
+-- One attack landing on one unit. kind = "hit" | "wave" | "surge"
+function Battle:strike(a, t, atk, procs, kind)
+	if not targetable(t) then return end
+	local ab, tab = a.ab, t.ab
+	local eff = self:effective(a, t)
+	local dmg = self:outgoing(a, atk)
+	if a.side == "cat" then
+		if eff then
+			if ab.insane then dmg = dmg * 5 elseif ab.massive then dmg = dmg * 3 end
+			if ab.strong then dmg = dmg * 1.5 end
+		end
+		if ab.wkill and t.traitSet.witch then dmg = dmg * 5 end
+		if ab.ekill and t.traitSet.eva then dmg = dmg * 5 end
+	else
+		if eff then
+			if tab.strong then dmg = dmg * 0.5 end
+			if tab.tough then dmg = dmg / 6 elseif tab.resist then dmg = dmg * 0.25 end
+		end
+		if tab.wkill and a.traitSet.witch then dmg = dmg * 0.1 end
+		if tab.ekill and a.traitSet.eva then dmg = dmg * 0.2 end
+	end
+	if kind == "wave" and t.imm.wave then self:emit("proc", t, "IMMUNE"); return end
+	if kind == "surge" and t.imm.surge then self:emit("proc", t, "IMMUNE"); return end
+
+	local crit = false
+	if procs and kind == "hit" then
+		if ab.crit and self:roll(ab.crit) then crit = true; dmg = dmg * 2 end
+		if ab.savage and self:roll(ab.savage[1]) then
+			dmg = dmg * (1 + ab.savage[2] / 100); self:emit("proc", t, "SAVAGE")
+		end
+	end
+	local metal = (t.side == "enemy" and t.traitSet.metal) or (t.side == "cat" and tab.metal)
+	if metal and not crit then dmg = 1 end
+
+	if t.dodging > 0 then self:emit("proc", t, "DODGE"); return end
+	if tab.dodge and self:roll(tab.dodge[1]) then
+		t.dodging = tab.dodge[2]; self:emit("proc", t, "DODGE"); return
+	end
+	if t.barrier > 0 then
+		if procs and ab.barrierbreak and self:roll(ab.barrierbreak) then
+			t.barrier = 0; self:emit("proc", t, "BREAK"); return
+		elseif dmg >= t.barrier then
+			t.barrier = 0; self:emit("proc", t, "BREAK"); return
+		end
+		self:emit("proc", t, "BARRIER")
+		return
+	end
+	if crit then self:emit("proc", t, "CRITICAL") end
+	self:damage(t, math.max(1, math.floor(dmg)), false, a)
+	if procs and targetable(t) then self:applyProcs(a, t, eff) end
 end
 
 function Battle:damageBase(base, amount, side)
@@ -214,43 +430,126 @@ function Battle:damageBase(base, amount, side)
 	end
 end
 
-function Battle:walletMax()
-	return self.cfg.WALLET.maxMoney[self.walletLevel]
+function Battle:hitBase(a, atk)
+	local dmg = self:outgoing(a, atk)
+	if a.ab.base then dmg = dmg * 4 end
+	local side = (a.side == "cat") and "enemy" or "cat"
+	self:damageBase((a.side == "cat") and self.enemyBase or self.catBase, math.max(1, math.floor(dmg)), side)
 end
 
--- Targets in front of `u` within its range: returns sorted list (nearest first) and base flag
-function Battle:targetsInRange(u)
+-- does `o` qualify as a target for `u` (attacks-only units ignore other traits)
+function Battle:canTarget(u, o)
+	if o.side == u.side or not targetable(o) then return false end
+	if u.side == "cat" and u.ab.only then return self:effective(u, o) end
+	return true
+end
+
+-- Units in [lo, hi] that `u` can hit, nearest first, plus whether the opposing base is inside
+function Battle:collect(u, lo, hi)
 	local list = {}
-	local lo, hi
-	if u.dir < 0 then lo, hi = u.x - u.range, u.x else lo, hi = u.x, u.x + u.range end
 	for _, o in ipairs(self.units) do
-		if o.side ~= u.side and o.state ~= "dead" and o.x >= lo and o.x <= hi then
-			list[#list + 1] = o
-		end
+		if o.x >= lo and o.x <= hi and self:canTarget(u, o) then list[#list + 1] = o end
 	end
 	table.sort(list, function(a, b) return math.abs(a.x - u.x) < math.abs(b.x - u.x) end)
 	local base = (u.dir < 0) and self.enemyBase or self.catBase
-	local baseHit = base.x >= lo and base.x <= hi
-	return list, baseHit
+	return list, base.x >= lo and base.x <= hi
 end
 
-function Battle:performAttack(u)
-	local targets, baseHit = self:targetsInRange(u)
+-- Engagement check uses the plain range stat
+function Battle:targetsInRange(u)
+	local lo, hi
+	if u.dir < 0 then lo, hi = u.x - u.range, u.x else lo, hi = u.x, u.x + u.range end
+	return self:collect(u, lo, hi)
+end
+
+-- Where a hit lands: long distance units hit [start, start + range] in front of them
+function Battle:hitArea(u)
+	local ld = u.ab.ld
+	if ld then
+		local a, b = u.x + u.dir * ld[1], u.x + u.dir * (ld[1] + ld[2])
+		return math.min(a, b), math.max(a, b)
+	end
+	if u.dir < 0 then return u.x - u.range, u.x end
+	return u.x, u.x + u.range
+end
+
+function Battle:spawnWave(u, atk, wave)
+	local lv, mini = wave[2], wave[3] == 1
+	local reach = WAVE_REACH + WAVE_STEP * (lv - 1)
+	local a, b = u.x + u.dir * 50, u.x + u.dir * (reach + WAVE_WIDTH / 2)
+	local lo, hi = math.min(a, b), math.max(a, b)
+	local dmg = mini and atk * 0.2 or atk
+	self.effects[#self.effects + 1] = { kind = mini and "miniwave" or "wave", side = u.side, x1 = lo, x2 = hi, t = EFFECT_FRAMES, life = EFFECT_FRAMES }
+	self:emit("proc", u, mini and "MINI WAVE" or "WAVE")
+	local list, base = self:collect(u, lo, hi)
+	for _, o in ipairs(list) do self:strike(u, o, dmg, true, "wave") end
+	if base then self:hitBase(u, dmg) end
+end
+
+function Battle:spawnSurge(u, atk, surge)
+	local lo, hi = surge[2], math.max(surge[2], surge[3])
+	local pos = u.x + u.dir * self.random(math.floor(lo), math.floor(hi))
+	local mini = surge[5] == 1
+	local dur = math.max(SURGE_TICK, surge[4])
+	self.effects[#self.effects + 1] = {
+		kind = mini and "minisurge" or "surge", side = u.side, src = u, x = pos,
+		x1 = pos - SURGE_WIDTH / 2, x2 = pos + SURGE_WIDTH / 2,
+		atk = mini and atk * 0.2 or atk, t = dur, life = dur, tick = 0,
+	}
+	self:emit("proc", u, mini and "MINI SURGE" or "SURGE")
+end
+
+function Battle:performHit(u, h)
+	local atk, procs = h[1], h[3]
+	local lo, hi = self:hitArea(u)
+	local list, baseHit = self:collect(u, lo, hi)
 	if u.area then
-		for _, o in ipairs(targets) do self:damage(o, u.atk) end
-		if baseHit then self:damageBase((u.side == "cat") and self.enemyBase or self.catBase, u.atk, (u.side == "cat") and "enemy" or "cat") end
-	elseif targets[1] then
-		self:damage(targets[1], u.atk)
+		for _, o in ipairs(list) do self:strike(u, o, atk, procs, "hit") end
+		if baseHit then self:hitBase(u, atk) end
+	elseif list[1] then
+		self:strike(u, list[1], atk, procs, "hit")
 	elseif baseHit then
-		self:damageBase((u.side == "cat") and self.enemyBase or self.catBase, u.atk, (u.side == "cat") and "enemy" or "cat")
+		self:hitBase(u, atk)
+	end
+	if procs then
+		local ab = u.ab
+		if ab.wave and self:roll(ab.wave[1]) then self:spawnWave(u, atk, ab.wave) end
+		if ab.surge and self:roll(ab.surge[1]) then self:spawnSurge(u, atk, ab.surge) end
 	end
 	self:emit("attack", u)
+end
+
+function Battle:updateEffects()
+	local keep = {}
+	for _, e in ipairs(self.effects) do
+		if e.kind == "surge" or e.kind == "minisurge" then
+			if e.tick % SURGE_TICK == 0 then
+				local u = e.src
+				local list, base = self:collect(u, e.x1, e.x2)
+				for _, o in ipairs(list) do self:strike(u, o, e.atk, false, "surge") end
+				if base then self:hitBase(u, e.atk) end
+			end
+			e.tick = e.tick + 1
+		end
+		e.t = e.t - 1
+		if e.t > 0 then keep[#keep + 1] = e end
+	end
+	self.effects = keep
 end
 
 function Battle:updateUnit(u)
 	local cfg = self.cfg
 	if u.state == "dead" then
 		u.t = u.t - 1
+		return
+	end
+	if u.state == "revive" then
+		u.t = u.t - 1
+		if u.t <= 0 then
+			u.hp = math.max(1, math.floor(u.maxHp * u.ab.revive[3] / 100))
+			u.state = "move"; u.t = 0
+			self:emit("proc", u, "REVIVE")
+		end
 		return
 	end
 	if u.state == "kb" then
@@ -260,20 +559,70 @@ function Battle:updateUnit(u)
 		if u.t <= 0 then u.state = "move"; u.t = 0 end
 		return
 	end
-	if u.state == "attack" then
-		u.t = u.t + 1
-		if u.t == u.fore then self:performAttack(u) end
-		if u.t >= u.cycle then u.state = "move"; u.t = 0 end
+	if u.state == "warp" then
+		u.t = u.t - 1
+		if u.t <= 0 then
+			u.x = clamp(u.x - u.dir * (u.warpDist or 0), self.enemyBase.x, self.catBase.x)
+			u.state = "move"; u.t = 0
+		end
 		return
 	end
-	-- move
+	if u.state == "burrow" then
+		local d = math.max(1, u.speed * cfg.SPEED_SCALE)
+		u.x = clamp(u.x + u.dir * d, self.enemyBase.x, self.catBase.x)
+		u.burrowDist = u.burrowDist - d
+		if u.burrowDist <= 0 or u.x >= self.catBase.x then u.state = "move"; u.t = 0; self:emit("proc", u, "UNBURROW") end
+		return
+	end
+
+	-- status timers
+	if u.slowed > 0 then u.slowed = u.slowed - 1 end
+	if u.weakened > 0 then u.weakened = u.weakened - 1 end
+	if u.cursed > 0 then u.cursed = u.cursed - 1 end
+	if u.dodging > 0 then u.dodging = u.dodging - 1 end
+	if u.frozen > 0 then
+		u.frozen = u.frozen - 1
+		return
+	end
+	if u.cd > 0 then u.cd = u.cd - 1 end
+
+	if u.state == "attack" then
+		-- slowed units animate at a third of the speed
+		if u.slowed > 0 and self.frame % 3 ~= 0 then return end
+		u.t = u.t + 1
+		for _, h in ipairs(u.hits) do
+			if u.t == h[2] then
+				self:performHit(u, h)
+				if self.result or not targetable(u) then return end
+			end
+		end
+		if u.t >= u.animEnd then
+			u.state = "move"; u.t = 0
+			u.cd = u.cdAfter
+		end
+		return
+	end
+
+	-- move / idle
 	local targets, baseHit = self:targetsInRange(u)
 	if targets[1] or baseHit then
-		u.state = "attack"
-		u.t = 0
+		if u.burrowLeft ~= 0 and targets[1] and u.ab.burrow then
+			u.burrowLeft = u.burrowLeft - 1
+			u.state = "burrow"; u.burrowDist = u.ab.burrow[2]; u.t = 0
+			self:emit("proc", u, "BURROW")
+			return
+		end
+		if u.cd <= 0 then
+			u.state = "attack"; u.t = 0
+		else
+			u.state = "idle"
+		end
 		return
 	end
-	u.x = u.x + u.dir * u.speed * cfg.SPEED_SCALE
+	u.state = "move"
+	local speed = u.speed
+	if u.slowed > 0 then speed = math.min(speed, 1) end
+	u.x = u.x + u.dir * speed * cfg.SPEED_SCALE
 	u.x = clamp(u.x, self.enemyBase.x, self.catBase.x)
 end
 
@@ -305,18 +654,22 @@ function Battle:step()
 		end
 	end
 
-	for _, u in ipairs(self.units) do self:updateUnit(u) end
+	for _, u in ipairs(self.units) do
+		self:updateUnit(u)
+		if self.result then break end
+	end
+	if not self.result then self:updateEffects() end
 
 	-- Remove finished death animations
-	local alive = {}
+	local keep = {}
 	for _, u in ipairs(self.units) do
 		if u.state ~= "dead" or u.t > 0 then
-			alive[#alive + 1] = u
+			keep[#keep + 1] = u
 		else
 			self:emit("remove", u)
 		end
 	end
-	self.units = alive
+	self.units = keep
 end
 
 return Battle

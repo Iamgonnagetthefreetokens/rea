@@ -1,2 +1,6 @@
-# Generated / copyrighted outputs (regenerate with bc_roblox_assets.py export)
+# Generated / copyrighted outputs (large). Regenerate with:
+#   bc_roblox_assets.py export, bc_roblox_sprites.py, bc_roblox.py place
 assets/upload/
+assets/atlases/
+src/server/SpriteData/
+BattleCats.rbxlx
