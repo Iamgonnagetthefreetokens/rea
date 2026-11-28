@@ -107,6 +107,23 @@ function M.newInstance(className)
 	self.__props.MouseButton1Click = signal()
 	self.__props.__changed = {}
 	if className == "TextBox" then self.__props.Text = "" end
+	if className == "RemoteEvent" then
+		-- delivered through the task queue (asynchronous, like the network)
+		self.__props.OnServerEvent = signal()
+		self.__props.OnClientEvent = signal()
+		self.__props.FireServer = function(s, ...)
+			local args = { ... }
+			task.defer(function() s.OnServerEvent:Fire(M.Players.LocalPlayer, unpack(args)) end)
+		end
+		self.__props.FireClient = function(s, player, ...)
+			local args = { ... }
+			if player == M.Players.LocalPlayer then
+				task.defer(function() s.OnClientEvent:Fire(unpack(args)) end)
+			elseif rawget(player, "__inbox") then
+				table.insert(rawget(player, "__inbox"), args)
+			end
+		end
+	end
 	self.__props.AbsoluteSize = Vector2.new(1000, 600)
 	self.__props.AbsolutePosition = Vector2.new(0, 0)
 	local d = { Rotation = 0, ZIndex = 1, LayoutOrder = 0, Visible = true, BackgroundTransparency = 0,
@@ -122,8 +139,9 @@ Inst.__index = function(self, k)
 	if k == "IsA" then return isA end
 	if k == "GetChildren" then return function(s) local t = {}; for _, c in ipairs(s.__children) do t[#t + 1] = c end; return t end end
 	if k == "FindFirstChild" then return function(s, n) for _, c in ipairs(s.__children) do if c.Name == n then return c end end end end
-	if k == "WaitForChild" then return function(s, n)
+	if k == "WaitForChild" then return function(s, n, timeout)
 		for _, c in ipairs(s.__children) do if c.Name == n then return c end end
+		if timeout then return nil end
 		error("WaitForChild would hang: " .. tostring(n) .. " in " .. s.Name)
 	end end
 	if k == "Destroy" then return function(s)
@@ -192,13 +210,17 @@ M.service = service
 local Players = service("Players")
 local lp = M.newInstance("Player")
 lp.Name = "Tester"
+rawget(lp, "__props").DisplayName = "Tester"
 local pg = M.newInstance("PlayerGui")
 pg.Name = "PlayerGui"
 pg.Parent = lp
 rawget(Players, "__props").LocalPlayer = lp
+lp.Parent = Players
 
 local RunService = service("RunService")
 rawget(RunService, "__props").RenderStepped = signal()
+rawget(RunService, "__props").Heartbeat = signal()
+rawget(Players, "__props").PlayerRemoving = signal()
 rawget(RunService, "__props").BindToRenderStep = function() end
 local UIS = service("UserInputService")
 rawget(UIS, "__props").InputBegan = signal()

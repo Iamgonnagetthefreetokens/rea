@@ -26,8 +26,15 @@ local STATUS_TINT = {
 local STATE_ANIM = { move = 1, idle = 2, attack = 3, kb = 4, dead = 4, revive = 4, burrow = 1, warp = 4 }
 
 function Sprites.key(unit)
-	if unit.side == "cat" then return "c" .. unit.catId .. "_" .. unit.form end
+	if unit.catId then return "c" .. unit.catId .. "_" .. unit.form end
 	return "e" .. unit.enemyId
+end
+
+-- which way the unit faces on screen (+1 right, -1 left); view.mirror = the field is shown mirrored
+local function screenDir(unit, view)
+	local d = unit.dir or ((unit.side == "cat") and -1 or 1)
+	if view and view.mirror then d = -d end
+	return d
 end
 
 local function eyes(parent, color)
@@ -40,11 +47,11 @@ local function eyes(parent, color)
 end
 
 -- placeholder body: 60 p square behind the front point (cats face left, enemies face right)
-local function placeholder(unit, container, Config)
-	local isCat = unit.side == "cat"
+local function placeholder(unit, container, Config, view)
+	local isCat = unit.catId ~= nil
 	local s = 0.6 * (Config.UNIT_SCALE or 1)
 	local body = make("Frame", {
-		Name = "Body", Position = UDim2.new(isCat and 0 or -s, 0, -s, 0), Size = UDim2.new(s, 0, s, 0),
+		Name = "Body", Position = UDim2.new((screenDir(unit, view) < 0) and 0 or -s, 0, -s, 0), Size = UDim2.new(s, 0, s, 0),
 		BorderSizePixel = 0, BackgroundTransparency = 0, Parent = container,
 	}, { UI.corner(0.4), make("UIStroke", { Thickness = 2, Color = UI.Colors.ink }) })
 	if isCat then
@@ -74,12 +81,16 @@ function Sprites.create(unit, parent, Config, view)
 		Size = UDim2.new(view.sx(Q), 0, view.sy(Q), 0), Parent = parent,
 	})
 	local entry = SpriteAtlas.get(Sprites.key(unit))
-	local v = { root = container, unit = unit, flash = 0, anim = nil, t = 0, lastFrame = nil }
+	local v = { root = container, unit = unit, flash = 0, anim = nil, t = 0, lastFrame = nil, sdir = screenDir(unit, view) }
 	if entry and entry.model then
 		v.rig = Anim.newRig(container, entry, Config.UNIT_SCALE or 1)
+		-- the art faces the way its own side walks (cats left, enemies right); flip it when this
+		-- unit walks the other way on screen (Cat vs Cat)
+		local native = unit.catId and -1 or 1
+		v.rig.hflip = v.sdir ~= native
 		v.entry = entry
 	else
-		v.body = placeholder(unit, container, Config)
+		v.body = placeholder(unit, container, Config, view)
 		v.baseColor = v.body.BackgroundColor3
 	end
 	return v
@@ -135,8 +146,8 @@ function Sprites.update(v, u, frame, Config)
 		local bob = 0
 		if st == "move" then bob = math.abs(math.sin(frame * 0.35 + u.id)) * 0.04 end
 		local s = 0.6 * (Config.UNIT_SCALE or 1)
-		body.Position = UDim2.new(u.side == "cat" and 0 or -s, 0, -s - bob, 0)
-		body.Rotation = (st == "attack") and (u.dir * 10 * math.sin(math.pi * math.min(1, u.t / math.max(1, u.animEnd)))) or 0
+		body.Position = UDim2.new((v.sdir or u.dir) < 0 and 0 or -s, 0, -s - bob, 0)
+		body.Rotation = (st == "attack") and ((v.sdir or u.dir) * 10 * math.sin(math.pi * math.min(1, u.t / math.max(1, u.animEnd)))) or 0
 		body.BackgroundColor3 = (color ~= WHITE) and color or v.baseColor
 		body.BackgroundTransparency = fade
 		v.root.Visible = fade < 1

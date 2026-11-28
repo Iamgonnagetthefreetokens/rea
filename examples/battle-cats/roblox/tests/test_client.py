@@ -82,6 +82,14 @@ def setup(L, M, no_editable=False, check=True):
         run_script(M, sss, server_src)
         if check:
             check_decoder(L, M)
+    # the Cat vs Cat multiplayer server
+    vs_src = (SRC / "server" / "VersusServer.server.lua").read_text("utf-8")
+    L.eval("""function(M, parent, src)
+      local inst = M.newInstance("Script"); inst.Name = "VersusServer"; inst.Parent = parent
+      local fn = assert(loadstring(src, "@VersusServer"))
+      setfenv(fn, setmetatable({ script = inst }, { __index = _G }))
+      fn()
+    end""")(M, sss, vs_src)
 
     client = (SRC / "client" / "BattleCatsClient.client.lua").read_text("utf-8")
 
@@ -95,18 +103,23 @@ def main() -> int:
     L.execute("math.randomseed(7)")
 
     has_sprites = setup(L, M, "--no-editable" in sys.argv)
+    M.verbose = "-v" in sys.argv
     sim = L.execute("""
     return function(...)
     local M = ...
     local log = {}
-    local function say(s) log[#log + 1] = s end
+    local function say(s) log[#log + 1] = s; if M.verbose then print(s) end end
     local gui = M.PlayerGui.BattleCats
     local function frames(n, dt)
       for i = 1, n do M.RunService.RenderStepped:Fire(dt or 1/60); M.runTasks(dt or 1/60) end
     end
     local function one(text)
       local b = M.buttons(gui, text)
-      assert(#b > 0, "no button with text: " .. text)
+      if #b == 0 then
+        local all = {}
+        for _, x in ipairs(M.buttons(gui)) do all[#all + 1] = M.textOf(x) end
+        error("no button with text: " .. text .. "; buttons: " .. table.concat(all, " | "):sub(1, 400))
+      end
       M.click(b[1])
       M.runTasks(0)
     end
@@ -196,6 +209,88 @@ def main() -> int:
     local defeat = #M.findAll(gui, function(c) return c.ClassName == "TextLabel" and c.Text == "DEFEAT..." end) > 0
     say("idle on Uncanny Legends -> defeat screen: " .. tostring(defeat))
     one("Retry"); frames(30); one("Pause"); one("Quit"); one("Back")
+
+    -- ROGUELIKE: start a run, fight the first wave, buy a Gacha Ball and roll the capsule machine
+    local function play(maxFrames, doneText)
+      for i = 1, maxFrames do
+        frames(1, 1/30)
+        for _, b in ipairs(M.buttons(gui)) do
+          local txt = M.textOf(b)
+          if txt:find("Worker") or txt == "FIRE!" then M.click(b) end
+          if b.LayoutOrder and b.LayoutOrder >= 1 and b.Parent and b.Parent.ClassName == "Frame" and b.Parent.Parent and b.Parent.Parent.BackgroundColor3 and #M.buttons(b.Parent) >= 5 then M.click(b) end
+        end
+        for _, t in ipairs(doneText) do if #M.buttons(gui, t) > 0 then return t, i end end
+      end
+      return nil, maxFrames
+    end
+    local function hasText(t) return #M.findAll(gui, function(c) return c.ClassName == "TextLabel" and c.Text and string.find(c.Text, t, 1, true) end) > 0 end
+    -- (start the run with 2 Gacha Balls so the capsule machine can be tested right away)
+    local R = require(M.service("ReplicatedStorage").BattleCats.Roguelike)
+    local newRun = R.new
+    R.new = function(...) local r = newRun(...); r.balls = 2; return r end
+    one("ROGUELIKE"); one("Start Run")
+    R.new = newRun
+    say("roguelike hub: next wave=" .. #M.buttons(gui, "Next Wave") .. " gacha=" .. #M.buttons(gui, "Gacha (") .. " lineup=" .. #M.buttons(gui, "Lineup / Upgrade"))
+    one("Next Wave")
+    local got, n = play(6000, { "Continue", "New Run" })
+    say("roguelike wave 1: " .. tostring(got) .. " after " .. n .. " renders, cleared text: " .. tostring(hasText("Wave 1 cleared")))
+    M.rogueWave = (got == "Continue") and hasText("Wave 1 cleared")
+    if got then one(got) end
+    one("Lineup / Upgrade"); frames(3)
+    say("roguelike lineup shows only owned cats: " .. tostring(#M.findAll(gui, function(c) return c.ClassName == "TextButton" and string.find(M.textOf(c), "Bahamut", 1, true) end) == 0))
+    one("Done")
+    one("Gacha ("); frames(2)
+    say("gacha banners: " .. #M.findAll(gui, function(c) return c.ClassName == "TextButton" and c.LayoutOrder and c.LayoutOrder >= 1 and c.LayoutOrder <= 3 and c.Size.Y.Scale > 0.3 end))
+    one("Buy Ball"); say("buy ball with too little Cat Food: " .. tostring(hasText("Not enough Cat Food"))); one("Roll (1 Gacha Ball)")
+    frames(600, 1/30)
+    local rolled = M.findAll(gui, function(c) return c.Name == "GachaResult" and c.Text ~= "" end)
+    local machine = rolled[1] and rolled[1].Text or "-"
+    say("capsule roll result: " .. machine)
+    M.gachaRoll = #rolled > 0 and not machine:find("No Gacha")
+    one("Back"); one("Back")
+
+    -- CAT VS CAT against the computer (Lv 5)
+    one("CAT VS CAT")
+    say("cat vs cat menu: find=" .. #M.buttons(gui, "Find Opponent") .. " ai levels=" .. #M.buttons(gui, "Lv "))
+    one("Lv 5")
+    got, n = play(30 * 60 * 6, { "Play Again" })
+    say("vs computer: ended=" .. tostring(got) .. " after " .. n .. " renders, " .. (hasText("You win!") and "win" or (hasText("Draw") and "draw" or "lose")))
+    M.vsAI = got == "Play Again"
+    one("Back")
+
+    -- CAT VS CAT online: the real VersusServer with a second (scripted) player
+    local Players = M.service("Players")
+    local p2 = M.newInstance("Player"); p2.Name = "Rival"; p2.Parent = Players
+    rawget(p2, "__props").DisplayName = "Rival"
+    rawset(p2, "__inbox", {})
+    local remote = M.service("ReplicatedStorage"):FindFirstChild("BattleCatsVersus")
+    remote.OnServerEvent:Fire(p2, "queue", { { 0, 1, 10 }, { 1, 1, 10 }, { 2, 1, 10 } })
+    local hb = M.RunService.Heartbeat
+    one("Find Opponent"); M.runTasks(0); M.runTasks(0)
+    local started = false
+    for _, m in ipairs(rawget(p2, "__inbox")) do if m[1] == "start" then started = true end end
+    say("online match started for both players: " .. tostring(started))
+    remote.OnServerEvent:Fire(p2, "ready")
+    local deploys2 = 0
+    local endMsg
+    for i = 1, 30 * 60 * 6 do
+      hb:Fire(1/30)
+      frames(1, 1/30)
+      if i % 45 == 0 then remote.OnServerEvent:Fire(p2, "input", "deploy", (i / 45) % 3 + 1); deploys2 = deploys2 + 1 end
+      -- this player presses its buttons too (they go to the server)
+      if i % 30 == 0 then
+        for _, b in ipairs(M.buttons(gui)) do
+          if b.LayoutOrder and b.LayoutOrder >= 1 and b.Parent and b.Parent.ClassName == "Frame" and b.Parent.Parent and b.Parent.Parent.BackgroundColor3 and #M.buttons(b.Parent) >= 5 then M.click(b) end
+        end
+      end
+      for _, m in ipairs(rawget(p2, "__inbox")) do if m[1] == "end" then endMsg = m end end
+      rawset(p2, "__inbox", {})
+      if #M.buttons(gui, "Play Again") > 0 then break end
+    end
+    local onlineWin = hasText("You win!") and "win" or (hasText("Draw") and "draw" or "lose")
+    say("online match: client result=" .. onlineWin .. ", rival got end=" .. tostring(endMsg and endMsg[2]) .. " (" .. tostring(endMsg and endMsg[3]) .. ")")
+    M.online = started and endMsg ~= nil and #M.buttons(gui, "Play Again") > 0 and ((onlineWin == "win") == (endMsg[2] == "lose"))
+    one("Back"); one("Back")
     say("instances created " .. M.instances .. ", alive " .. M.alive)
     local SA = require(M.service("ReplicatedStorage").BattleCats.SpriteAtlas)
     local withArt = #M.findAll(gui, function(c) return c.ClassName == "ImageLabel" and rawget(c, "__props").ImageContent ~= nil end)
@@ -209,6 +304,11 @@ def main() -> int:
     if "upgrade screen: upgrade=" not in out or not M.upgradeScreen:
         print("FAIL: the Upgrade screen did not open")
         return 1
+    for flag, what in (("rogueWave", "the first roguelike wave was not cleared"), ("gachaRoll", "the capsule machine did not roll"),
+                       ("vsAI", "the match against the computer did not finish"), ("online", "the online match did not work")):
+        if not M[flag]:
+            print("FAIL:", what)
+            return 1
     if "invisible) objects = 0" not in out:
         print("FAIL: some battle objects have zero size and would be invisible in Roblox")
         return 1
@@ -259,9 +359,14 @@ def check_decoder(L, M):
         model = SA.decodeModel(entry.md)
         assert model.sw == w and model.sh == h, (model.sw, model.sh, w, h)
         assert len(model.a) == 4, len(model.a)
-        ref_md = zstandard.ZstdDecompressor().decompress(unpack_text(entry.md)).decode()
-        assert len(model.c) == len(ref_md.split(";")[0].split(",")), "model cuts differ"
-        print(f"model check: c0_1 {len(model.c) // 6} cuts, {len(model.p) // 13} parts, anims {[model.a[i][1] for i in range(1, 5)]}")
+        sys.path.insert(0, str(HERE.parents[1]))
+        import bc_roblox_sprites as S
+        ref = S.model_sections(zstandard.ZstdDecompressor().decompress(unpack_text(entry.md)))
+        lua_secs = [model.c, model.p, model.i] + [model.a[i] for i in range(1, len(model.a) + 1)]
+        ref_secs = [ref[0], ref[1], ref[2]] + ref[5:]
+        for li, rs in zip(lua_secs, ref_secs):
+            assert [li[k] for k in range(1, len(li) + 1)] == rs, "model numbers differ (Lua vs Python decoder)"
+        print(f"model check: c0_1 {len(model.c) // (model.cs or 6)} cuts, {len(model.p) // 13} parts, anims {[model.a[i][1] for i in range(1, 5)]}")
     print(f"decoder check: c0_1 {w}x{h}, {opaque} opaque pixels, Lua == Python")
 
 

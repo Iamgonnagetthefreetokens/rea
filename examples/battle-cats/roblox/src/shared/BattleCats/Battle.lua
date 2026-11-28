@@ -22,6 +22,13 @@ Abilities follow the original game / BCU rules:
     multi-hit, base destroyer (x4 to bases), barrier breaker, zombie/witch/eva killer, metal body,
     bounty (x2 money), survive, strengthen, dodge, immunities
   enemies: barrier, burrow, revive, warp, curse, toxic, plus all of the above procs
+
+Cat vs Cat (opts.enemyLineup): the enemy side is a second player with its own lineup of cats,
+wallet, Worker Cat and Cat Cannon (`battle.foe`). Every player action takes a side:
+deploy(slot, side), upgradeWallet(side), fireCannon(side), with side = "cat" (default) or "enemy".
+battle:view("enemy") gives the enemy player's view (its money / slots / bases / result).
+The simulation only uses opts.random, so two copies fed the same seed and inputs stay identical
+(the multiplayer mode relies on that).
 ]]
 
 local Battle = {}
@@ -84,21 +91,13 @@ function Battle.new(opts)
 	self.cannon = 0
 
 	-- Lineup slots: { catId, formIndex, level }
-	self.slots = {}
-	for _, entry in ipairs(opts.lineup) do
-		local cat = self.data.Cats[entry[1]]
-		if cat then
-			local formIndex = clamp(entry[2] or 1, 1, #cat.f)
-			local f = cat.f[formIndex]
-			local level = entry[3] or cfg.DEFAULT_CAT_LEVEL
-			local recharge = math.max(cfg.RECHARGE_MIN, f[8] - cfg.RECHARGE_REDUCTION)
-			self.slots[#self.slots + 1] = {
-				catId = entry[1], form = formIndex, level = level,
-				name = cat.n[formIndex] or cat.n[1] or ("Cat " .. entry[1]),
-				cost = f[7], recharge = recharge, cooldown = 0, stats = f,
-				mult = Battle.levelMultiplier(cat.g, level),
-			}
-		end
+	self.slots = Battle.buildSlots(self, opts.lineup)
+	-- Cat vs Cat: the enemy side is another player with cats
+	if opts.enemyLineup then
+		self.versus = true
+		self.foe = { walletLevel = 1, money = 0, cannon = 0, slots = Battle.buildSlots(self, opts.enemyLineup) }
+		local hp = opts.enemyBaseHp or self.catBase.maxHp
+		self.enemyBase.hp, self.enemyBase.maxHp = hp, hp
 	end
 
 	-- Enemy spawners
@@ -117,6 +116,32 @@ function Battle.new(opts)
 		self.spawners[#self.spawners + 1] = sp
 	end
 	self.maxEnemies = (stage.maxEnemies and stage.maxEnemies > 0) and stage.maxEnemies or cfg.MAX_ENEMIES_FALLBACK
+	return self
+end
+
+function Battle.buildSlots(self, lineup)
+	local cfg, slots = self.cfg, {}
+	for _, entry in ipairs(lineup or {}) do
+		local cat = self.data.Cats[entry[1]]
+		if cat and #slots < 10 then
+			local formIndex = clamp(entry[2] or 1, 1, #cat.f)
+			local f = cat.f[formIndex]
+			local level = entry[3] or cfg.DEFAULT_CAT_LEVEL
+			local recharge = math.max(cfg.RECHARGE_MIN, f[8] - cfg.RECHARGE_REDUCTION)
+			slots[#slots + 1] = {
+				catId = entry[1], form = formIndex, level = level,
+				name = cat.n[formIndex] or cat.n[1] or ("Cat " .. entry[1]),
+				cost = f[7], recharge = recharge, cooldown = 0, stats = f,
+				mult = Battle.levelMultiplier(cat.g, level),
+			}
+		end
+	end
+	return slots
+end
+
+-- the wallet / cannon / slots of a side ("cat" = this table itself, "enemy" = battle.foe)
+local function own(self, side)
+	if side == "enemy" then return self.foe end
 	return self
 end
 
@@ -175,6 +200,7 @@ local function newUnit(self, side, x, st, extra)
 	-- legacy field used by older renderers
 	u.cycle = animEnd + u.cdAfter
 	for k, v in pairs(extra) do u[k] = v end
+	u.isCat = u.catId ~= nil
 	-- depth layer 0..9 (drawn 4 p lower per layer, higher layers in front), like the original
 	local lo, hi = 0, 9
 	if extra.layerRange then lo, hi = extra.layerRange[1], extra.layerRange[2] end
@@ -223,50 +249,60 @@ function Battle:spawnEnemy(sp)
 	end
 end
 
-function Battle:deploy(slotIndex)
-	local slot = self.slots[slotIndex]
+function Battle:deploy(slotIndex, side)
+	side = (side == "enemy" and self.foe) and "enemy" or "cat"
+	local o = own(self, side)
+	local slot = o.slots[slotIndex]
 	if not slot or self.result then return false end
-	if slot.cooldown > 0 or self.money < slot.cost then return false end
-	if self:countSide("cat") >= self.cfg.MAX_CATS_ON_FIELD then return false end
+	if slot.cooldown > 0 or o.money < slot.cost then return false end
+	if self:countSide(side) >= self.cfg.MAX_CATS_ON_FIELD then return false end
 	local f, mult = slot.stats, slot.mult
 	local ab = f[12] or nil
-	self.money = self.money - slot.cost
+	o.money = o.money - slot.cost
 	slot.cooldown = slot.recharge
-	newUnit(self, "cat", self.catSpawnX, {
+	newUnit(self, side, (side == "cat") and self.catSpawnX or self.enemySpawnX, {
 		hp = math.floor(f[1] * mult), kb = f[2], speed = f[3], tba = f[5], range = f[6],
 		area = f[9] == 1, al = f[13], ab = ab, targets = f[11],
 		hits = buildHits({ f[4], f[10] }, ab, mult),
-	}, { catId = slot.catId, form = slot.form, name = slot.name, traits = f[11], soul = f[14] })
+	}, { catId = slot.catId, form = slot.form, name = slot.name, targetTraits = f[11], soul = f[14],
+		-- Cat vs Cat: defeating a cat pays the other player part of its cost
+		money = self.versus and math.floor(slot.cost * (self.cfg.VERSUS_KILL_MONEY or 0.5)) or nil })
 	return true
 end
 
-function Battle:walletUpgradeCost()
-	return self.cfg.WALLET.upgradeCost[self.walletLevel]
+function Battle:walletUpgradeCost(side)
+	return self.cfg.WALLET.upgradeCost[own(self, side).walletLevel]
 end
 
-function Battle:upgradeWallet()
-	local cost = self:walletUpgradeCost()
-	if not cost or self.money < cost or self.result then return false end
-	self.money = self.money - cost
-	self.walletLevel = self.walletLevel + 1
-	self:emit("wallet", self.walletLevel)
+function Battle:upgradeWallet(side)
+	local o = own(self, side)
+	if not o then return false end
+	local cost = self:walletUpgradeCost(side)
+	if not cost or o.money < cost or self.result then return false end
+	o.money = o.money - cost
+	o.walletLevel = o.walletLevel + 1
+	self:emit("wallet", o.walletLevel, side or "cat")
 	return true
 end
 
-function Battle:walletMax()
-	return self.cfg.WALLET.maxMoney[self.walletLevel]
+function Battle:walletMax(side)
+	return self.cfg.WALLET.maxMoney[own(self, side).walletLevel]
 end
 
-function Battle:cannonReady()
-	return self.cannon >= self.cfg.CANNON_CHARGE_FRAMES
+function Battle:cannonReady(side)
+	local o = own(self, side)
+	return o ~= nil and o.cannon >= self.cfg.CANNON_CHARGE_FRAMES
 end
 
-function Battle:fireCannon()
-	if not self:cannonReady() or self.result then return false end
-	self.cannon = 0
-	local reach = self.catBase.x - self.cfg.CANNON_RANGE
+function Battle:fireCannon(side)
+	side = (side == "enemy" and self.foe) and "enemy" or "cat"
+	if not self:cannonReady(side) or self.result then return false end
+	own(self, side).cannon = 0
+	local reach
+	if side == "cat" then reach = self.catBase.x - self.cfg.CANNON_RANGE else reach = self.enemyBase.x + self.cfg.CANNON_RANGE end
 	for _, u in ipairs(self.units) do
-		if u.side == "enemy" and targetable(u) and u.x >= reach then
+		local inRange = (side == "cat" and u.x >= reach) or (side == "enemy" and u.x <= reach)
+		if u.side ~= side and targetable(u) and inRange then
 			if u.barrier > 0 then
 				u.barrier = 0
 				self:emit("proc", u, "BREAK")
@@ -274,8 +310,39 @@ function Battle:fireCannon()
 			self:damage(u, self.cfg.CANNON_DAMAGE, true)
 		end
 	end
-	self:emit("cannon", reach)
+	self:emit("cannon", reach, side)
 	return true
+end
+
+-- The battle as one player sees it. "cat" = the battle itself. "enemy" (Cat vs Cat) = a view where
+-- money / slots / wallet / cannon are the enemy player's, catBase is that player's own base,
+-- enemyBase the opponent's, result is from that player's side, and the actions act for it.
+function Battle:view(side)
+	if side ~= "enemy" or not self.foe then return self end
+	local b = self
+	local v = {}
+	local FOE = { money = true, walletLevel = true, cannon = true, slots = true }
+	function v.deploy(_, i) return b:deploy(i, "enemy") end
+	function v.upgradeWallet(_) return b:upgradeWallet("enemy") end
+	function v.fireCannon(_) return b:fireCannon("enemy") end
+	function v.walletMax(_) return b:walletMax("enemy") end
+	function v.walletUpgradeCost(_) return b:walletUpgradeCost("enemy") end
+	function v.cannonReady(_) return b:cannonReady("enemy") end
+	v.side = "enemy"
+	return setmetatable(v, {
+		__index = function(_, k)
+			if FOE[k] then return b.foe[k] end
+			if k == "catBase" then return b.enemyBase end
+			if k == "enemyBase" then return b.catBase end
+			if k == "result" then
+				local r = b.result
+				if r == "win" then return "lose" elseif r == "lose" then return "win" end
+				return r
+			end
+			return b[k]
+		end,
+		__newindex = function(_, k, val) b[k] = val end,
+	})
 end
 
 -- Knockback types, as in the original (BCU Data.KB_TIME / KB_DIS):
@@ -296,14 +363,20 @@ function Battle:knockback(u, kind)
 	self:emit("kb", u)
 end
 
+-- Does `cat` get its trait-based abilities against `other`? (cats themselves have no traits,
+-- so in Cat vs Cat these never apply - the same for both players)
+local function catEffective(cat, other)
+	if not cat.isCat or cat.cursed > 0 then return false end
+	for _, tr in ipairs(cat.targets) do
+		if other.traitSet[tr] then return true end
+	end
+	return false
+end
+
 -- Does the cat in this exchange get its trait-based abilities?
 function Battle:effective(a, t)
-	local cat, enemy = a, t
-	if a.side == "enemy" then cat, enemy = t, a end
-	if cat.cursed > 0 then return false end
-	for _, tr in ipairs(cat.targets) do
-		if enemy.traitSet[tr] then return true end
-	end
+	if a.isCat then return catEffective(a, t) end
+	if t.isCat then return catEffective(t, a) end
 	return false
 end
 
@@ -339,6 +412,10 @@ function Battle:damage(u, amount, forceKb, src)
 			local gain = u.money * self.cfg.KILL_MONEY_SCALE
 			if src and src.ab.bounty then gain = gain * 2 end
 			self.money = math.min(self.money + math.floor(gain), self:walletMax())
+		elseif u.side == "cat" and u.money and self.foe then
+			local gain = u.money
+			if src and src.ab.bounty then gain = gain * 2 end
+			self.foe.money = math.min(self.foe.money + math.floor(gain), self:walletMax("enemy"))
 		end
 		self:emit("death", u)
 		return
@@ -363,7 +440,7 @@ end
 
 function Battle:applyProcs(a, t, eff)
 	local ab, imm = a.ab, t.imm
-	local status = (a.side == "enemy") or eff
+	local status = (not a.isCat) or eff
 	if status then
 		if ab.freeze and not imm.freeze and self:roll(ab.freeze[1]) then
 			t.frozen = ab.freeze[2]; self:emit("proc", t, "FREEZE")
@@ -374,16 +451,16 @@ function Battle:applyProcs(a, t, eff)
 		if ab.weaken and not imm.weaken and self:roll(ab.weaken[1]) then
 			t.weakened = ab.weaken[2]; t.weakMult = ab.weaken[3]; self:emit("proc", t, "WEAKEN")
 		end
-		if ab.curse and not imm.curse and t.side == "cat" and self:roll(ab.curse[1]) then
+		if ab.curse and not imm.curse and t.isCat and self:roll(ab.curse[1]) then
 			t.cursed = ab.curse[2]; self:emit("proc", t, "CURSE")
 		end
 	end
-	if ab.toxic and not imm.toxic and t.side == "cat" and self:roll(ab.toxic[1]) then
+	if ab.toxic and not imm.toxic and t.isCat and self:roll(ab.toxic[1]) then
 		self:emit("proc", t, "TOXIC")
 		self:damage(t, math.max(1, math.floor(t.maxHp * ab.toxic[2] / 100)), false, a)
 		if not targetable(t) then return end
 	end
-	if ab.warp and not imm.warp and t.side == "cat" and self:roll(ab.warp[1]) then
+	if ab.warp and not imm.warp and t.isCat and self:roll(ab.warp[1]) then
 		t.state = "warp"; t.t = math.max(1, ab.warp[2]); t.warpDist = ab.warp[3]
 		self:emit("proc", t, "WARP")
 		return
@@ -400,15 +477,16 @@ function Battle:strike(a, t, atk, procs, kind)
 	local ab, tab = a.ab, t.ab
 	local eff = self:effective(a, t)
 	local dmg = self:outgoing(a, atk)
-	if a.side == "cat" then
-		if eff then
+	if a.isCat then
+		if catEffective(a, t) then
 			if ab.insane then dmg = dmg * 5 elseif ab.massive then dmg = dmg * 3 end
 			if ab.strong then dmg = dmg * 1.5 end
 		end
 		if ab.wkill and t.traitSet.witch then dmg = dmg * 5 end
 		if ab.ekill and t.traitSet.eva then dmg = dmg * 5 end
-	else
-		if eff then
+	end
+	if t.isCat then
+		if catEffective(t, a) then
 			if tab.strong then dmg = dmg * 0.5 end
 			if tab.tough then dmg = dmg / 6 elseif tab.resist then dmg = dmg * 0.25 end
 		end
@@ -425,7 +503,7 @@ function Battle:strike(a, t, atk, procs, kind)
 			dmg = dmg * (1 + ab.savage[2] / 100); self:emit("proc", t, "SAVAGE")
 		end
 	end
-	local metal = (t.side == "enemy" and t.traitSet.metal) or (t.side == "cat" and tab.metal)
+	local metal = (not t.isCat and t.traitSet.metal) or (t.isCat and tab.metal)
 	if metal and not crit then dmg = 1 end
 
 	if t.dodging > 0 then self:emit("proc", t, "DODGE"); return end
@@ -468,7 +546,7 @@ end
 -- does `o` qualify as a target for `u` (attacks-only units ignore other traits)
 function Battle:canTarget(u, o)
 	if o.side == u.side or not targetable(o) then return false end
-	if u.side == "cat" and u.ab.only then return self:effective(u, o) end
+	if u.isCat and u.ab.only then return catEffective(u, o) end
 	return true
 end
 
@@ -682,6 +760,14 @@ function Battle:step()
 	for _, s in ipairs(self.slots) do
 		if s.cooldown > 0 then s.cooldown = s.cooldown - 1 end
 	end
+	local foe = self.foe
+	if foe then
+		foe.money = math.min(foe.money + cfg.WALLET.perFrame[foe.walletLevel], self:walletMax("enemy"))
+		if foe.cannon < cfg.CANNON_CHARGE_FRAMES then foe.cannon = foe.cannon + 1 end
+		for _, s in ipairs(foe.slots) do
+			if s.cooldown > 0 then s.cooldown = s.cooldown - 1 end
+		end
+	end
 
 	-- Enemy spawning
 	local baseHpPct = 100 * self.enemyBase.hp / self.enemyBase.maxHp
@@ -705,6 +791,15 @@ function Battle:step()
 		if self.result then break end
 	end
 	if not self.result then self:updateEffects() end
+
+	-- Cat vs Cat time limit: the base with more health left (by share) wins; a tie is a draw
+	if self.versus and not self.result and cfg.VERSUS_TIME_LIMIT and self.frame >= cfg.VERSUS_TIME_LIMIT then
+		local a = self.catBase.hp / self.catBase.maxHp
+		local b = self.enemyBase.hp / self.enemyBase.maxHp
+		self.result = (a > b) and "win" or ((a < b) and "lose" or "draw")
+		self.timeUp = true
+		self:emit("result", self.result)
+	end
 
 	-- Remove finished death animations
 	local keep = {}

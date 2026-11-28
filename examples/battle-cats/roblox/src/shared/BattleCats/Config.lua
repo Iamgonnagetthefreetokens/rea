@@ -51,6 +51,11 @@ Config.KB_FRAMES = 11
 Config.BOSS_SHOCK_RANGE = 2400    -- cats within this distance of the enemy base get pushed back
 Config.DEATH_FRAMES = 30           -- the soul animation after a unit dies
 
+-- Cat vs Cat
+Config.VERSUS_KILL_MONEY = 0.5     -- defeating an opposing cat pays this share of its cost
+Config.VERSUS_BACKGROUND = 0       -- battlefield background (the first Empire of Cats one)
+Config.VERSUS_TIME_LIMIT = 30 * 60 * 5   -- frames (5 minutes); then the healthier base wins
+
 -- Enemy base hits make the stage's boss/max-enemy rules apply as in the original
 Config.MAX_ENEMIES_FALLBACK = 20
 

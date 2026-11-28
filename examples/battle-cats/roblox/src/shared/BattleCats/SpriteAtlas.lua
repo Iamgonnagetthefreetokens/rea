@@ -154,10 +154,99 @@ function SpriteAtlas.mirrorFor(entry)
 	return nil
 end
 
--- Unpack a model's animation data (md = zstd + base64 of ";"-separated sections of numbers)
+-- Binary model numbers (bc_roblox_sprites.model_binary): zigzag varints in 5 streams
+local function decodeBinaryModel(raw)
+	local readu8 = buffer.readu8
+	local pos = 1
+	local function varintAt(p)
+		local v, mul = 0, 1
+		while true do
+			local b = readu8(raw, p)
+			p = p + 1
+			if b < 128 then v = v + b * mul; break end
+			v = v + (b - 128) * mul
+			mul = mul * 128
+		end
+		if v % 2 == 1 then return -(v + 1) / 2, p end
+		return v / 2, p
+	end
+	local lens = {}
+	for i = 1, 5 do lens[i], pos = varintAt(pos) end
+	local cur = { pos }
+	for i = 2, 5 do cur[i] = cur[i - 1] + lens[i - 1] end
+	local function nextOf(s)
+		local v
+		v, cur[s] = varintAt(cur[s])
+		return v
+	end
+	local function main() return nextOf(1) end
+	local nsec = main()
+	local secs = {}
+	-- cuts, column by column (delta-coded)
+	local n, cs = main(), main()
+	local c = {}
+	local rows = n / cs
+	for col = 1, cs do
+		local prev = 0
+		for r = 0, rows - 1 do
+			prev = prev + main()
+			c[r * cs + col] = prev
+		end
+	end
+	secs[1] = c
+	-- parts, 13 columns
+	n = main()
+	local pp = {}
+	rows = n / 13
+	for col = 1, 13 do
+		for r = 0, rows - 1 do pp[r * 13 + col] = main() end
+	end
+	secs[2] = pp
+	for k = 3, 5 do
+		n = main()
+		local t = {}
+		for i = 1, n do t[i] = main() end
+		secs[k] = t
+	end
+	for k = 6, nsec do
+		n = main()
+		local a = {}
+		if n > 0 then
+			a[1] = main()
+			while #a < n do
+				local ln = main()
+				a[#a + 1] = ln
+				local hdr = {}
+				for i = 1, 7 do hdr[i] = main(); a[#a + 1] = hdr[i] end
+				local pf, pv = 0, 0
+				for _ = 1, hdr[7] do
+					pf = pf + nextOf(2)
+					pv = pv + nextOf(3)
+					a[#a + 1] = pf
+					a[#a + 1] = pv
+					a[#a + 1] = nextOf(4)
+					a[#a + 1] = nextOf(5)
+				end
+			end
+		end
+		secs[k] = a
+	end
+	return secs
+end
+
+-- Unpack a model's animation data (md = zstd + base85 of the binary numbers, or of the older
+-- text form: ";"-separated sections of ","-separated numbers)
 function SpriteAtlas.decodeModel(md)
 	local EncodingService = game:GetService("EncodingService")
 	local raw = EncodingService:DecompressBuffer(SpriteAtlas.unpack(md), Enum.CompressionAlgorithm.Zstd)
+	if buffer.len(raw) > 0 and buffer.readu8(raw, 0) == 0xB1 then
+		local secs = decodeBinaryModel(raw)
+		local cf = secs[4]
+		local model = { c = secs[1], p = secs[2], i = secs[3], cf = (#cf > 0) and cf or false,
+			sw = secs[5][1], sh = secs[5][2], cs = secs[5][3] or 6, a = {} }
+		for k = 6, #secs do model.a[#model.a + 1] = secs[k] end
+		return model
+	end
 	local text = buffer.tostring(raw)
 	local secs = {}
 	for sec in string.gmatch(text .. ";", "([^;]*);") do
@@ -167,7 +256,7 @@ function SpriteAtlas.decodeModel(md)
 	end
 	local cf = secs[4]
 	local model = { c = secs[1], p = secs[2], i = secs[3], cf = (#cf > 0) and cf or false,
-		sw = secs[5][1], sh = secs[5][2], a = {} }
+		sw = secs[5][1], sh = secs[5][2], cs = secs[5][3] or 6, a = {} }
 	for k = 6, #secs do model.a[#model.a + 1] = secs[k] end
 	return model
 end

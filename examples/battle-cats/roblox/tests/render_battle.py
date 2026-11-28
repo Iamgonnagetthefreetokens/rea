@@ -188,6 +188,8 @@ def main() -> int:
     ap.add_argument("--out", default="/tmp/battle.png")
     ap.add_argument("--at", default="", help="comma-separated render numbers to screenshot (instead of --shots)")
     ap.add_argument("--cannon", action="store_true", help="fire the Cat Cannon whenever it is ready")
+    ap.add_argument("--path", default="", help="buttons to click instead of PLAY/chapter/stage, e.g. 'CAT VS CAT,Lv 3' or 'ROGUELIKE,Start Run,Gacha (,Roll'")
+    ap.add_argument("--no-deploy", action="store_true", help="do not press the deploy keys (menus)")
     a = ap.parse_args()
     L, M, base64, zstandard = lua_env()
     test_client.setup(L, M, check=False)
@@ -218,7 +220,21 @@ def main() -> int:
         end
       end
     end""")
-    gui = run(M, a.chapter, a.stage, a.frames)
+    if a.path:
+        gui = L.execute("""
+        return function(M, path)
+          local gui = M.PlayerGui.BattleCats
+          M.runTasks(0)
+          local R = require(M.service("ReplicatedStorage").BattleCats.Roguelike)
+          local newRun = R.new
+          R.new = function(...) local r = newRun(...); r.balls = 3; return r end
+          for text in string.gmatch(path, "[^,]+") do
+            local b = M.buttons(gui, text); assert(#b > 0, "no button with text: " .. text); M.click(b[1]); M.runTasks(0)
+          end
+          return gui
+        end""")(M, a.path)
+    else:
+        gui = run(M, a.chapter, a.stage, a.frames)
     press = L.eval("function(M, k) M.UIS.InputBegan:Fire({ KeyCode = Enum.KeyCode[k] }, false) end")
     for spec in filter(None, a.keys.split(",")):
         k, _, n = spec.partition("*")
@@ -229,7 +245,7 @@ def main() -> int:
     marks = [int(v) for v in a.at.split(",") if v] or [per * (i + 1) for i in range(a.shots)]
     done = 0
     for i, mark in enumerate(marks):
-        step(M, gui, mark - done, True, a.cannon)
+        step(M, gui, mark - done, not a.no_deploy, a.cannon)
         done = mark
         canvas = Image.new("RGBA", (W, H), (0, 0, 0, 255))
         R.pix.clear()

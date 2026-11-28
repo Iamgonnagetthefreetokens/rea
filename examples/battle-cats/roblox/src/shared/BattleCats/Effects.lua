@@ -55,6 +55,7 @@ end
   delay         frames to wait before appearing
   z             ZIndex inside the effects layer (default 5)
   alive         function() -> bool; the effect ends when it returns false
+  flip          mirror the effect left <-> right (effects of the other side in Cat vs Cat)
 ]]
 function Effects:spawn(key, opts)
 	opts = opts or {}
@@ -73,6 +74,7 @@ function Effects:spawn(key, opts)
 		key = key, entry = entry, opts = opts, root = container, t = -(opts.delay or 0),
 		rig = Anim.newRig(container, entry, opts.scale or 1), phase = 1,
 	}
+	e.rig.hflip = opts.flip and true or false
 	local phases = opts.phases
 	if not phases then
 		local ai = opts.anim or 1
@@ -122,7 +124,7 @@ function Effects:update(frame)
 				local u = o.follow
 				local x = u and u.x or o.x or 0
 				local layer = u and u.layer or o.layer or 0
-				local px = view.worldX(x) + view.pX(o.dx or 0)
+				local px = view.worldX(x) + view.pX((o.dx or 0) * (o.flip and -1 or 1))
 				local py = view.groundY(layer) + view.pY(o.dy or 0)
 				e.root.Position = UDim2.new(px, 0, py, 0)
 				e.root.Size = UDim2.new(sizeX, 0, sizeY, 0)

@@ -26,7 +26,7 @@ import bc_roblox_sprites as S  # noqa: E402
 REF = ROBLOX.parents[2] / "_reference"
 ORG, APK = REF / "bcu" / "org", REF / "battlecats" / "extracted"
 
-CASES = [("cat", 0, 0), ("cat", 25, 1), ("cat", 300, 0), ("cat", 1, 2), ("enemy", 2, 0), ("enemy", 21, 0), ("cat", 138, 0)]
+CASES = [("cat", 0, 0), ("cat", 25, 1), ("cat", 300, 0), ("cat", 1, 2), ("enemy", 1, 0), ("enemy", 2, 0), ("enemy", 21, 0), ("cat", 138, 0)]
 
 
 def lua_runtime():
@@ -129,7 +129,36 @@ def main() -> int:
     out.save(a.out)
     print("worst bbox size difference:", round(worst, 3), "->", a.out)
     # the Python reference renderer (bc_anim.py) skips a few modifiers, so allow some slack
-    return 0 if worst < 0.45 else 1
+    glitches = check_glitches()
+    return 0 if worst < 0.2 and not glitches else 1
+
+
+def check_glitches() -> int:
+    """Sprite glitch regression (Snache / Those Guys): every frame of a flip-book enemy must draw at the
+    same size as the original art, and no packed cut may contain pixels of a neighbouring cut (lines)."""
+    bad = 0
+    for kind, uid in (("enemy", 1), ("enemy", 2)):
+        m = S.find_model(kind, uid, 0, ORG, APK)
+        sheet, data = S.render_model(*m, kind)
+        cs = data.get("cs", 6)
+        c = data["c"]
+        sh = np.array(sheet)
+        for i in range(len(c) // cs):
+            sx, sy, sw, shh, ow, oh, tx, ty, tw, th = c[i * cs:i * cs + 10]
+            # expected scale of this cut vs the scale of the visible box
+            kx, ky = sw / max(1, tw), shh / max(1, th)
+            if tw > 4 and th > 4 and abs(kx - ky) > 0.08 + 2.0 / min(tw, th):
+                print(f"  {kind}{uid} cut {i}: uneven scale {kx:.3f} x {ky:.3f}")
+                bad += 1
+            # the 2 px border around the cut must only repeat the cut's own edge (no foreign pixels)
+            if sw > 0 and shh > 0 and sx > 0 and tw > 1:
+                inner = sh[sy:sy + shh, sx:sx + sw]
+                left = sh[sy:sy + shh, sx - 1]
+                if not np.array_equal(left, inner[:, 0]):
+                    print(f"  {kind}{uid} cut {i}: border bleeds")
+                    bad += 1
+    print("glitch check:", "ok" if bad == 0 else f"{bad} problems")
+    return bad
 
 
 if __name__ == "__main__":

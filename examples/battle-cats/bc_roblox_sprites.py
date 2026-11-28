@@ -216,6 +216,82 @@ def render_model(folder: pathlib.Path, base: str, kind: str):
     return render_parts(png, folder / f"{base}.imgcut", folder / f"{base}.mamodel", anims, SHEET_SCALE)
 
 
+CUT_STRIDE = 10   # numbers per cut in the model data: sheet x, y, w, h, original w, h, visible x, y, w, h
+PACK_PAD = 1      # edge-extended border around every packed cut (no bleeding under bilinear filtering)
+PACK_MAX = 1024   # EditableImage size limit
+
+
+def _shelf_pack(sizes, width):
+    """Place (w, h) boxes in rows, tallest first -> positions, total height."""
+    order = sorted(range(len(sizes)), key=lambda i: (-sizes[i][1], -sizes[i][0]))
+    pos = [None] * len(sizes)
+    x = y = row_h = 0
+    for i in order:
+        w, h = sizes[i]
+        if x + w > width and x > 0:
+            y += row_h
+            x = row_h = 0
+        pos[i] = (x, y)
+        x += w
+        row_h = max(row_h, h)
+    return pos, y + row_h
+
+
+def pack_cuts(arr: np.ndarray, cuts: list, scale: float, used: set | None = None):
+    """arr = masked RGBA sheet, cuts = [(x, y, w, h)] -> (packed image, per-cut rects, scale used).
+    rect = (sheet x, y, w, h of the visible pixels, visible x, y, w, h in original cut pixels)."""
+    H, W = arr.shape[:2]
+    pieces, key_of = {}, []
+    for ci, (x, y, w, h) in enumerate(cuts):
+        if used is not None and ci not in used:
+            key_of.append(None)
+            continue
+        k = (x, y, w, h)
+        key_of.append(k)
+        if k in pieces:
+            continue
+        reg = np.zeros((h, w, 4), np.uint8)
+        x0, y0, x1, y1 = max(0, x), max(0, y), min(W, x + w), min(H, y + h)
+        if x1 > x0 and y1 > y0:
+            reg[y0 - y:y1 - y, x0 - x:x1 - x] = arr[y0:y1, x0:x1]
+        ys, xs = np.nonzero(reg[..., 3] > 0)
+        if len(xs) == 0:
+            pieces[k] = (None, (0, 0, 1, 1))
+            continue
+        bx0, by0, bx1, by1 = xs.min(), ys.min(), xs.max() + 1, ys.max() + 1
+        pieces[k] = (Image.fromarray(reg[by0:by1, bx0:bx1], "RGBA"), (int(bx0), int(by0), int(bx1 - bx0), int(by1 - by0)))
+    keys = list(pieces)
+    if not keys:
+        pieces[(0, 0, 1, 1)] = (None, (0, 0, 1, 1))
+        keys = list(pieces)
+    s = scale
+    for _ in range(40):
+        sizes = []
+        for k in keys:
+            im, (tx, ty, tw, th) = pieces[k]
+            if im is None:
+                sizes.append((1 + 2 * PACK_PAD, 1 + 2 * PACK_PAD))
+            else:
+                sizes.append((max(1, round(tw * s)) + 2 * PACK_PAD, max(1, round(th * s)) + 2 * PACK_PAD))
+        area = sum(w * h for w, h in sizes)
+        width = min(PACK_MAX, max(max(w for w, _ in sizes), int((area ** 0.5) * 1.15)))
+        pos, height = _shelf_pack(sizes, width)
+        if height <= PACK_MAX and width <= PACK_MAX:
+            break
+        s *= 0.93
+    out = np.zeros((max(1, height), max(1, width), 4), np.uint8)
+    slot = {}
+    for k, (px, py), (bw, bh) in zip(keys, pos, sizes):
+        im, (tx, ty, tw, th) = pieces[k]
+        iw, ih = bw - 2 * PACK_PAD, bh - 2 * PACK_PAD
+        if im is not None:
+            a = np.array(im.resize((iw, ih), Image.LANCZOS) if (iw, ih) != im.size else im)
+            out[py:py + bh, px:px + bw] = np.pad(a, ((PACK_PAD, PACK_PAD), (PACK_PAD, PACK_PAD), (0, 0)), mode="edge")
+        slot[k] = (px + PACK_PAD, py + PACK_PAD, iw, ih, tx, ty, tw, th)
+    unused = (0, 0, 1, 1, 0, 0, 1, 1)
+    return Image.fromarray(out, "RGBA"), [slot[k] if k is not None else unused for k in key_of], s
+
+
 def render_parts(png: pathlib.Path, imgcut: pathlib.Path, mamodel: pathlib.Path, anim_paths: list, scale: float):
     """Any model (unit, effect, UI animation): sheet + imgcut + mamodel + a list of maanims."""
     cut = bc_anim._lines(imgcut)
@@ -256,23 +332,22 @@ def render_parts(png: pathlib.Path, imgcut: pathlib.Path, mamodel: pathlib.Path,
             reg[..., 3] = a
             arr[max(0, y):y + h, max(0, x):x + w] = reg.astype(np.uint8)
     sheet = Image.fromarray(arr, "RGBA")
-    # crop to the used area, then downscale (EditableImage max 1024)
-    bbox = sheet.getbbox() or (0, 0, 1, 1)
-    ox, oy = bbox[0], bbox[1]
-    sheet = sheet.crop(bbox)
-    s = scale * min(1.0, 1024 / (max(sheet.size) * scale))
-    sw, sh = max(1, round(sheet.width * s)), max(1, round(sheet.height * s))
-    sheet = sheet.resize((sw, sh), Image.LANCZOS)
+    # Every cut is cut out on its own, trimmed to its visible pixels, scaled and packed into a
+    # fresh sheet with a 2 px edge-extended border. (Cropping / scaling the original sheet as one
+    # image clipped cuts at the sheet's edges - stretched, size-jumping parts - and let
+    # neighbouring cuts bleed in as thin lines.)
+    # (cuts no part ever shows are left out of the packed sheet)
+    packed, rects, s = pack_cuts(arr, cuts, scale, glow_cuts | normal_cuts)
     c_out = []
-    for (x, y, w, h) in cuts:
-        x0, y0 = round((x - ox) * s), round((y - oy) * s)
-        x1, y1 = round((x - ox + w) * s), round((y - oy + h) * s)
-        x0, y0 = min(max(0, x0), sw - 1), min(max(0, y0), sh - 1)
-        c_out.extend([x0, y0, max(1, min(sw, x1) - x0), max(1, min(sh, y1) - y0), w, h])
+    for i, (x, y, w, h) in enumerate(cuts):
+        ax, ay, aw, ah, tx, ty, tw, th = rects[i]
+        c_out.extend([ax, ay, aw, ah, w, h, tx, ty, tw, th])
+    sheet = packed
+    sw, sh = sheet.size
     p_out = [v for pt in parts for v in pt]
     c0 = confs[0] if confs else None
     data = {
-        "c": c_out, "p": p_out, "i": ints, "sw": sw, "sh": sh,
+        "c": c_out, "cs": CUT_STRIDE, "p": p_out, "i": ints, "sw": sw, "sh": sh,
         "cf": [c0[0], c0[2], c0[3]] if c0 else False,
         "a": [[a["max"]] + [v for t in a["t"] for v in [len(t)] + t] for a in anims],
     }
@@ -332,7 +407,8 @@ def unb85(text: str) -> bytes:
 
 
 def pack_bytes(raw: bytes) -> str:
-    return b85(zstandard.ZstdCompressor(level=19).compress(raw))
+    # level 22 = zstd's strongest setting (still decoded by the same EncodingService call)
+    return b85(zstandard.ZstdCompressor(level=22).compress(raw))
 
 
 def encode(atlas: Image.Image, colors: int | None = None) -> tuple[str, int]:
@@ -475,6 +551,11 @@ def effect_defs(org: pathlib.Path, ui: pathlib.Path | None = None) -> dict:
         # the evolve animation from the Upgrade screen
         add("fevolve", ui, "evolveAnimation", "evolveAnimation_ThirdForm", ["evolveAnimation_ThirdForm"])
         add("fevolve4", ui, "evolveAnimation", "evolveAnimation_FourthForm", ["evolveAnimation_FourthForm"])
+        # the Rare Cat Capsule machine: one roll, and the capsule opening for each rarity
+        # (0 Rare, 1 Super Rare, 2 Uber Super Rare, 4 Legend Rare)
+        add("fgspin", ui, "gatya_000", "gatya_000_spin_01ren", ["gatya_000_spin_01ren"])
+        for r in (0, 1, 2, 4):
+            add(f"fgr{r}", ui, "gatya_000", f"gatya_000_get_rarity{r}", [f"gatya_000_get_rarity{r}"])
     return d
 
 
@@ -618,13 +699,164 @@ def _num(v) -> str:
 def model_text(data: dict) -> str:
     """Compact text form of a model: ';'-separated sections of ','-separated numbers:
     cuts ; parts ; units ; conf ; sheetW,sheetH ; anim1 ; anim2 ; anim3 ; anim4 (see Anim.lua)."""
-    secs = [data["c"], data["p"], data["i"], data["cf"] or [], [data["sw"], data["sh"]]] + list(data["a"])
+    secs = [data["c"], data["p"], data["i"], data["cf"] or [], [data["sw"], data["sh"], data.get("cs", 6)]] + list(data["a"])
     return ";".join(",".join(_num(x) for x in sec) for sec in secs)
 
 
+MODEL_MAGIC = 0xB1
+
+
+def _varint(v: int, out: bytearray) -> None:
+    v = (v << 1) if v >= 0 else ((-v) << 1) - 1          # zigzag
+    while v >= 0x80:
+        out.append((v & 0x7F) | 0x80)
+        v >>= 7
+    out.append(v)
+
+
+def model_binary(data: dict) -> bytes | None:
+    """Lossless binary form of the model numbers (None when a value is not a whole number).
+
+    Same sections as model_text, laid out column by column so zstd finds the patterns
+    (~23 % smaller than the text form). Layout: u8 magic, then 5 varint byte-lengths of the
+    streams [main, frames, values, eases, params], then the streams. All numbers are zigzag
+    varints. main = nsec; cuts: n, stride, columns delta-coded; parts: n, 13 columns; info, conf,
+    sheet: n + values; per animation: n, max, then per track: len, 7 header numbers (its nk keys
+    go to the frames (delta) / values (delta) / eases / params streams)."""
+    secs = [list(data["c"]), list(data["p"]), list(data["i"]), list(data["cf"] or []),
+            [data["sw"], data["sh"], data.get("cs", 6)]] + [list(a) for a in data["a"]]
+    ints = []
+    for sec in secs:
+        row = []
+        for v in sec:
+            if isinstance(v, (bool, np.bool_)):
+                v = int(v)
+            fv = float(v)
+            if not fv.is_integer():
+                return None
+            row.append(int(fv))
+        ints.append(row)
+    main, fr, val, ease, par = (bytearray() for _ in range(5))
+    _varint(len(ints), main)
+    c = ints[0]
+    cs = ints[4][2] if len(ints[4]) > 2 else 6
+    _varint(len(c), main)
+    _varint(cs, main)
+    for col in range(cs):
+        prev = 0
+        for v in c[col::cs]:
+            _varint(v - prev, main)
+            prev = v
+    pp = ints[1]
+    _varint(len(pp), main)
+    for col in range(13):
+        for v in pp[col::13]:
+            _varint(v, main)
+    for sec in ints[2:5]:
+        _varint(len(sec), main)
+        for v in sec:
+            _varint(v, main)
+    for a in ints[5:]:
+        _varint(len(a), main)
+        if not a:
+            continue
+        _varint(a[0], main)
+        idx = 1
+        while idx < len(a):
+            ln = a[idx]
+            tr = a[idx + 1: idx + 1 + ln]
+            _varint(ln, main)
+            for v in tr[:7]:
+                _varint(v, main)
+            nk = tr[6]
+            pf = pv = 0
+            for k in range(nk):
+                b = 7 + k * 4
+                _varint(tr[b] - pf, fr); pf = tr[b]
+                _varint(tr[b + 1] - pv, val); pv = tr[b + 1]
+                _varint(tr[b + 2], ease)
+                _varint(tr[b + 3], par)
+            if ln != 7 + nk * 4:
+                return None
+            idx += ln + 1
+    head = bytearray([MODEL_MAGIC])
+    for st in (main, fr, val, ease, par):
+        _varint(len(st), head)
+    return bytes(head + main + fr + val + ease + par)
+
+
+def model_sections(raw: bytes) -> list[list]:
+    """Reference decoder (the game's is SpriteAtlas.decodeModel): payload -> the number sections
+    [cuts, parts, info, conf, sheet, anim1..anim4]."""
+    if not raw or raw[0] != MODEL_MAGIC:
+        return [[float(x) if "." in x else int(x) for x in sec.split(",") if x] for sec in raw.decode("ascii").split(";")]
+    pos = [1]
+
+    def rd(buf_pos):
+        v, mul, p = 0, 1, buf_pos
+        while True:
+            b = raw[p]; p += 1
+            if b < 128:
+                v += b * mul
+                break
+            v += (b - 128) * mul
+            mul *= 128
+        return (-(v + 1) // 2 if v % 2 else v // 2), p
+
+    lens = []
+    p = 1
+    for _ in range(5):
+        v, p = rd(p)
+        lens.append(v)
+    cur = [p]
+    for i in range(1, 5):
+        cur.append(cur[-1] + lens[i - 1])
+
+    def nxt(si):
+        v, cur[si] = rd(cur[si])
+        return v
+
+    nsec = nxt(0)
+    n, cs = nxt(0), nxt(0)
+    rows = n // cs
+    c = [0] * n
+    for col in range(cs):
+        prev = 0
+        for r in range(rows):
+            prev += nxt(0)
+            c[r * cs + col] = prev
+    n = nxt(0)
+    rows = n // 13
+    pp = [0] * n
+    for col in range(13):
+        for r in range(rows):
+            pp[r * 13 + col] = nxt(0)
+    secs = [c, pp]
+    for _ in range(3):
+        n = nxt(0)
+        secs.append([nxt(0) for _ in range(n)])
+    for _ in range(5, nsec):
+        n = nxt(0)
+        a = []
+        if n:
+            a.append(nxt(0))
+            while len(a) < n:
+                ln = nxt(0)
+                a.append(ln)
+                hdr = [nxt(0) for _ in range(7)]
+                a += hdr
+                pf = pv = 0
+                for _ in range(hdr[6]):
+                    pf += nxt(1); pv += nxt(2)
+                    a += [pf, pv, nxt(3), nxt(4)]
+        secs.append(a)
+    return secs
+
+
 def pack_model(data: dict) -> str:
-    """zstd + base85 of model_text (the numbers compress ~10x)."""
-    return pack_bytes(model_text(data).encode("ascii"))
+    """zstd + base85 of the model numbers (binary form, or the text form as a fallback)."""
+    raw = model_binary(data)
+    return pack_bytes(raw if raw is not None else model_text(data).encode("ascii"))
 
 
 def lua_str(v) -> str:
@@ -717,19 +949,31 @@ def build(a) -> None:
         nonlocal buf, size
         if buf:
             (SPRITE_DIR / f"{current}.lua").write_text(
-                "-- Embedded sprite atlases (generated by bc_roblox_sprites.py). Each entry: m = layout, d = zstd+base64 pixels.\n"
+                "-- Embedded sprite atlases (generated by bc_roblox_sprites.py). Each entry: m = layout, d = zstd+base85 pixels, md = zstd+base85 binary animation model; r / rm = same pixels / model as another entry.\n"
                 "return {\n" + ",\n".join(buf) + "\n}\n", "utf-8")
         buf, size = [], 0
 
+    first_d, first_md, shared = {}, {}, 0
     for key in sorted(results, key=order):
         r = results[key]
         group = {"c": "Cats", "e": "Enemies", "k": "Castles", "b": "Backgrounds", "i": "Icons", "f": "Effects", "u": "Interface"}[key[0]]
+        # identical pictures / animation data (e.g. forms sharing a sheet, backgrounds used under
+        # two ids) are stored once; the copies point at it (r = pixels from, rm = model from)
         if r[0] == "model":
             _, data, b64 = r
-            entry = f'["{key}"]={{md="{pack_model(data)}",d="{b64}"}}'
+            md = pack_model(data)
+            fields = [f'rm="{first_md[md]}"' if md in first_md else f'md="{md}"']
+            first_md.setdefault(md, key)
         else:
             meta, b64 = r
-            entry = f'["{key}"]={{m={lua_str(meta)},d="{b64}"}}'
+            fields = [f"m={lua_str(meta)}"]
+        if b64 in first_d:
+            fields.append(f'r="{first_d[b64]}"')
+            shared += 1
+        else:
+            first_d[b64] = key
+            fields.append(f'd="{b64}"')
+        entry = f'["{key}"]={{{",".join(fields)}}}'
         if current is None or not current.startswith(group) or size + len(entry) > MAX_MODULE_CHARS:
             flush()
             part[key[0]] += 1
@@ -743,8 +987,8 @@ def build(a) -> None:
         "-- Sprite key -> SpriteData module name (generated by bc_roblox_sprites.py)\n"
         "-- keys: c<catId>_<form>, e<enemyId>, k<castle> (kcat = the cat base)\nreturn "
         + lua_str({f'["{k}"]': v for k, v in index.items()}) + "\n", "utf-8")
-    print(f"wrote {len(results)} sprites, {total / 1e6:.1f} MB of Lua in {sum(part.values())} modules; "
-          f"PNGs in {PNG_DIR}")
+    print(f"wrote {len(results)} sprites ({shared} shared pictures stored once), {total / 1e6:.1f} MB of Lua "
+          f"in {sum(part.values())} modules; PNGs in {PNG_DIR}")
     if errors:
         print(f"{len(errors)} models failed, e.g.:", errors[:5])
 

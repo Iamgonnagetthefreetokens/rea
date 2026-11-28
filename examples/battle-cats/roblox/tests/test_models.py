@@ -44,9 +44,10 @@ t0=time.time(); n=0; errs=[]; worst=0; tot_frames=0
 for p in sorted(pathlib.Path('src/server/SpriteData').glob('*.lua')):
     s=p.read_text()
     for key, md in re.findall(r'\["([^"]+)"\]=\{md="([^"]*)"',s):
-        secs=[[float(x) for x in sec.split(',')] if sec else [] for sec in D.decompress(unpack(md)).decode().split(';')]
+        secs=bc_roblox_sprites.model_sections(D.decompress(unpack(md)))
         m=L.table_from({'c':L.table_from(secs[0]),'p':L.table_from(secs[1]),'i':L.table_from(secs[2]),
             'cf':L.table_from(secs[3]) if secs[3] else False,'sw':secs[4][0],'sh':secs[4][1],
+            'cs':secs[4][2] if len(secs[4])>2 else 6,
             'a':L.table_from([L.table_from(a) for a in secs[5:]])})
         try:
             bad,frames,mp=check(Anim,m)

@@ -4,7 +4,8 @@ bc_roblox_sprites.py) to clients on request, so players only download the art
 for the cats and enemies in their current battle instead of all of it at join.
 
 Client:  ReplicatedStorage.BattleCatsSprites:InvokeServer({ "c0_1", "e21", ... })
-Returns: { [key] = { m = layoutTable, d = "zstd+base64 pixels" } }
+Returns: { [key] = { m = layoutTable, d = "zstd + base85 pixels", md = "zstd + base85 animation model" } }
+(entries with r = "key" / rm = "key" share another entry's pixels / model: stored once, resolved here)
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -28,6 +29,24 @@ local function lookup(key)
 	return mod[key]
 end
 
+-- pictures / animation data shared by several keys are stored once: r = "key with the pixels",
+-- rm = "key with the model data"
+local function resolve(key)
+	local e = lookup(key)
+	if not e or (e.r == nil and e.rm == nil) then return e end
+	local out = {}
+	for k, v in pairs(e) do out[k] = v end
+	if e.r then
+		local src = lookup(e.r)
+		out.d, out.r = src and src.d, nil
+	end
+	if e.rm then
+		local src = lookup(e.rm)
+		out.md, out.rm = src and src.md, nil
+	end
+	return out
+end
+
 local remote = ReplicatedStorage:FindFirstChild("BattleCatsSprites")
 if not remote then
 	remote = Instance.new("RemoteFunction")
@@ -43,8 +62,8 @@ remote.OnServerInvoke = function(_player, keys)
 		if type(key) == "string" then
 			n = n + 1
 			if n > MAX_KEYS_PER_CALL then break end
-			local entry = lookup(key)
-			if entry then out[key] = entry end
+			local entry = resolve(key)
+			if entry and entry.d then out[key] = entry end
 		end
 	end
 	return out

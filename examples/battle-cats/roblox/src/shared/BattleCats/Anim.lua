@@ -40,9 +40,17 @@ function Anim.prepare(model)
 	end
 	local cuts = {}
 	local c = model.c
-	for i = 0, floor(#c / 6) - 1 do
-		local b = i * 6
-		cuts[i] = { c[b + 1], c[b + 2], c[b + 3], c[b + 4], c[b + 5], c[b + 6] }
+	local cs = model.cs or 6
+	for i = 0, floor(#c / cs) - 1 do
+		local b = i * cs
+		local cut = { c[b + 1], c[b + 2], c[b + 3], c[b + 4], c[b + 5], c[b + 6] }
+		-- visible part of the cut (the exporter trims transparent borders): x, y, w, h in cut pixels
+		if cs >= 10 then
+			cut[7], cut[8], cut[9], cut[10] = c[b + 7], c[b + 8], c[b + 9], c[b + 10]
+		else
+			cut[7], cut[8], cut[9], cut[10] = 0, 0, cut[5], cut[6]
+		end
+		cuts[i] = cut
 	end
 	local anims = {}
 	for ai, a in ipairs(model.a) do
@@ -378,10 +386,11 @@ local function build(model, st)
 			local o = opa(i, 0)
 			if o > 1e-5 then
 				local zx, zy = size(i, 0)
-				local w, h = cut[5], cut[6]
+				-- only the visible part of the cut is drawn: local u in [tx, tx + w] x [ty, ty + h]
+				local tx, ty, w, h = cut[7], cut[8], cut[9], cut[10]
 				local M = mat(i, 0)
-				-- image spans local (u - pivot) * size for u in [0, w] x [0, h]
-				local lx, ly = (w / 2 - s.vx) * zx, (h / 2 - s.vy) * zy
+				-- image spans local (u - pivot) * size
+				local lx, ly = (tx + w / 2 - s.vx) * zx, (ty + h / 2 - s.vy) * zy
 				local cx = M[1] * lx + M[3] * ly + M[5]
 				local cy = M[2] * lx + M[4] * ly + M[6]
 				-- M's linear part is a rotation (+ reflection): R(theta) * diag(1, det)
@@ -488,10 +497,13 @@ function Anim.draw(rig, ai, frame, loop, color, fade)
 		end
 		local inst, c = l.inst, l.c
 		local cut = cuts[d.cut]
+		-- rig.hflip mirrors the whole model (Cat vs Cat: cats walking the other way)
+		local dcx, drot, dflip = d.cx, d.rot, d.flip
+		if rig.hflip then dcx, drot, dflip = -dcx, -drot, not dflip end
 		local ox, oy, sw, sh = cut[1], cut[2], cut[3], cut[4]
 		local rectOff, rectSize
 		local content = entry.content
-		if d.flip then
+		if dflip then
 			if mirror == "x" then
 				rectOff, rectSize = Vector2.new(2 * sheetW - ox - sw, oy), Vector2.new(sw, sh)
 			elseif mirror == "y" then
@@ -509,9 +521,9 @@ function Anim.draw(rig, ai, frame, loop, color, fade)
 		setIf(inst, c, "Visible", true)
 		setIf(inst, c, "ImageRectOffset", rectOff)
 		setIf(inst, c, "ImageRectSize", rectSize)
-		setIf(inst, c, "Position", UDim2.new(d.cx * k, 0, d.cy * k, 0))
+		setIf(inst, c, "Position", UDim2.new(dcx * k, 0, d.cy * k, 0))
 		setIf(inst, c, "Size", UDim2.new(d.w * k, 0, d.h * k, 0))
-		setIf(inst, c, "Rotation", d.rot)
+		setIf(inst, c, "Rotation", drot)
 		local tr = 1 - d.op * (1 - fade)
 		if d.glow == 1 then tr = 1 - (1 - tr) * 0.85 end
 		setIf(inst, c, "ImageTransparency", tr)
