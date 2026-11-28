@@ -82,7 +82,19 @@ def setup(L, M, no_editable=False, check=True):
         run_script(M, sss, server_src)
         if check:
             check_decoder(L, M)
-    # the Cat vs Cat multiplayer server
+    # the account profile service (v8) and the Cat vs Cat multiplayer server
+    if sss.FindFirstChild(sss, "BattleCatsProfiles") is None:
+        prof = SRC / "server" / "BattleCatsProfiles.lua"
+        make_module(M, "ModuleScript", "BattleCatsProfiles", sss, prof.read_text("utf-8"), "@" + str(prof))
+    ps_src = (SRC / "server" / "ProfileServer.server.lua").read_text("utf-8")
+    # the test clicks through screens in zero wall time: lift the per-second request limit
+    L.eval("function(M) require(M.service('ServerScriptService').BattleCatsProfiles).MAX_CALLS_PER_SECOND = 1e9 end")(M)
+    L.eval("""function(M, parent, src)
+      local inst = M.newInstance("Script"); inst.Name = "ProfileServer"; inst.Parent = parent
+      local fn = assert(loadstring(src, "@ProfileServer"))
+      setfenv(fn, setmetatable({ script = inst }, { __index = _G }))
+      fn()
+    end""")(M, sss, ps_src)
     vs_src = (SRC / "server" / "VersusServer.server.lua").read_text("utf-8")
     L.eval("""function(M, parent, src)
       local inst = M.newInstance("Script"); inst.Name = "VersusServer"; inst.Parent = parent
@@ -108,7 +120,13 @@ def main() -> int:
     return function(...)
     local M = ...
     local log = {}
-    local function say(s) log[#log + 1] = s; if M.verbose then print(s) end end
+    local function say(s) log[#log + 1] = s; if M.verbose then print(string.format("[%6.1f] ", os.clock()) .. s) end end
+    if os.getenv("TC_WATCHDOG") then
+      local limit, t0 = tonumber(os.getenv("TC_WATCHDOG")), os.time()
+      debug.sethook(function()
+        if os.time() - t0 > limit then debug.sethook(); error(debug.traceback("WATCHDOG: still running after " .. limit .. " s"), 2) end
+      end, "", 1000000)
+    end
     local gui = M.PlayerGui.BattleCats
     local function frames(n, dt)
       for i = 1, n do M.RunService.RenderStepped:Fire(dt or 1/60); M.runTasks(dt or 1/60) end
@@ -428,6 +446,83 @@ def main() -> int:
     local doneNote = hasText("Done for today") or #M.buttons(gui, "Start Challenge") > 0
     M.daily = twist ~= nil and got == "Try Again" and claimed and doneNote
     one("Back")
+
+    collectgarbage("collect")
+    -- (v8) the account: rewards from the modes above, GACHA, MY CATS & TEAMS, RAIDS
+    local RS = M.service("ReplicatedStorage")
+    local Cats = require(RS.BattleCats.Data.Cats)
+    local remote = RS:FindFirstChild("BattleCatsProfile")
+    -- read the profile on the server side (the remote has a per-second rate limit, and the test clicks in zero time)
+    local Profiles = require(M.service("ServerScriptService").BattleCatsProfiles)
+    local lp = M.service("Players").LocalPlayer
+    local function prof() return Profiles.get(lp) end
+    local function countCats() local n = 0; for _ in pairs(prof().cats) do n = n + 1 end; return n end
+    local p0 = prof()
+    local claimedKinds = {}
+    for k in pairs(p0.claims) do claimedKinds[#claimedKinds + 1] = k end
+    table.sort(claimedKinds)
+    say("account after the other modes: Cat Food " .. p0.food .. ", XP " .. p0.xp .. ", rewards from: " .. table.concat(claimedKinds, ", ") .. ", daily day " .. tostring(p0.daily))
+    M.rewards = #claimedKinds >= 3 and p0.food > 1500
+    local food0, owned0 = p0.food, countCats()
+    one("GACHA"); frames(2)
+    local wallet0 = (M.findAll(gui, function(c) return c.Name == "Wallet" end)[1] or {}).Text
+    one("Roll x11")
+    -- the capsule machine animation plays first (longer with the real art), then the results window opens
+    for i = 1, 900 do frames(1, 1/30); if #M.buttons(gui, "OK") > 0 then break end end
+    local gotResults = #M.buttons(gui, "OK") > 0 and #M.findAll(gui, function(c) return c.ClassName == "TextLabel" and string.find(c.Text or "", "You got", 1, true) end) > 0
+    local owned1 = countCats()
+    say("gacha: wallet '" .. tostring(wallet0) .. "', 11-roll results shown " .. tostring(gotResults) .. ", cats " .. owned0 .. " -> " .. owned1 .. ", Cat Food " .. food0 .. " -> " .. prof().food)
+    M.gacha8 = gotResults and owned1 > owned0 and prof().food < food0 and prof().stats.pulls == 11
+    one("OK"); frames(1)
+    one("Back")
+
+    -- put a pulled cat in the team (only owned cats are offered), star it up, level it up
+    local newId
+    for k in pairs(prof().cats) do local id = tonumber(k); if id > 8 and (not newId or id < newId) then newId = id end end
+    one("MY CATS & TEAMS"); frames(2)
+    local tp = M.findAll(gui, function(c) return c.Name == "TeamPower" end)[1]
+    local power0 = tp and tp.Text
+    one("Edit Team"); frames(2)
+    local box = M.findAll(gui, function(c) return c.ClassName == "TextBox" end)[1]
+    local offered = M.findAll(gui, function(c) return c.ClassName == "TextButton" and string.find(M.textOf(c), "Bahamut", 1, true) end)
+    box.Text = Cats[newId].n[1]; frames(1)
+    local pick = M.findAll(gui, function(c) return c.ClassName == "TextButton" and M.textOf(c):sub(1, #Cats[newId].n[1] + 3) == Cats[newId].n[1] .. " | " end)[1]
+      or M.findAll(gui, function(c) return c.ClassName == "TextButton" and string.find(M.textOf(c), Cats[newId].n[1], 1, true) end)[1]
+    if pick then M.click(pick); M.runTasks(0) end
+    one("Done"); frames(2)
+    local inTeam = false
+    for _, e in ipairs(prof().teams[prof().team].slots) do if e[1] == newId then inTeam = true end end
+    local lv0 = prof().cats[tostring(newId)].lv
+    one(Cats[newId].n[1]); frames(1)
+    one("Star Up"); frames(1)
+    local note = M.findAll(gui, function(c) return c.Name == "TeamNote" end)[1]
+    one("Upgrade / Evolve"); frames(5)
+    one("Upgrade"); frames(3)
+    local lv1 = prof().cats[tostring(newId)].lv
+    one("Back"); frames(2)
+    say("teams: power '" .. tostring(power0) .. "', Bahamut offered (not owned) " .. #offered .. ", " .. Cats[newId].n[1] .. " put in team " .. tostring(inTeam) ..
+      ", star note '" .. tostring(note and note.Text) .. "', level " .. lv0 .. " -> " .. lv1 .. " (server)")
+    M.teams8 = power0 ~= nil and #offered == 0 and inTeam and note ~= nil and note.Text ~= "" and lv1 == lv0 + 1
+    one("Back")
+
+    -- RAIDS: this week's boss on Normal with the team, then a locked tier
+    one("RAIDS"); frames(2)
+    local bossLabel = M.findAll(gui, function(c) return c.Name == "RaidBoss" end)[1]
+    one("Normal"); M.runTasks(0)
+    got, n = play(30 * 60 * 3, { "Try Again" })
+    local rbanner = M.findAll(gui, function(c) return c.Name == "RaidBanner" end)[1]
+    local rtext = tostring(rbanner and rbanner.Text)
+    if not got then forceEnd("lose"); got, n = play(300, { "Try Again" }) end
+    local medalText = hasText("medal")
+    say("raid: " .. tostring(bossLabel and bossLabel.Text) .. ", ended=" .. tostring(got) .. " after " .. n .. " renders, banner '" .. rtext ..
+      "', medal text " .. tostring(medalText) .. ", raids played " .. tostring(prof().stats.raids))
+    M.raid8 = bossLabel ~= nil and got == "Try Again" and medalText and rtext:find("HP") ~= nil and (prof().stats.raids or 0) >= 1
+    one("Back"); frames(1)
+    one("Mythic"); frames(1)
+    local rs = M.findAll(gui, function(c) return c.Name == "RaidStatus" end)[1]
+    say("locked raid tier: " .. tostring(rs and rs.Text))
+    M.raidLock = rs ~= nil and rs.Text:find("needs") ~= nil
+    one("Back")
     BattleMod.new = origNew
     say("instances created " .. M.instances .. ", alive " .. M.alive)
     local SA = require(M.service("ReplicatedStorage").BattleCats.SpriteAtlas)
@@ -447,7 +542,9 @@ def main() -> int:
                        ("vsModes", "the Gacha Battle / Roulette modes did not work"), ("onlineMode", "the online Gacha Battle did not work"),
                        ("sandbox", "the sandbox did not work"), ("bossRush", "Boss Rush did not finish"),
                        ("guide", "the Cat Guide did not work"), ("endless", "Endless Survival did not work"),
-                       ("daily", "the Daily Challenge did not work")):
+                       ("daily", "the Daily Challenge did not work"), ("rewards", "the modes did not pay account rewards"),
+                       ("gacha8", "the account gacha did not work"), ("teams8", "My Cats & Teams did not work"),
+                       ("raid8", "the raid did not work"), ("raidLock", "locked raid tiers did not explain themselves")):
         if not M[flag]:
             print("FAIL:", what)
             return 1

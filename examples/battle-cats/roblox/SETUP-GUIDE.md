@@ -1,5 +1,7 @@
 # Battle Cats for Roblox: Setup Guide (no coding needed)
 
+*Version 8: team-based progression (gacha, your own cats and teams, stars, Ascension, Raids).*
+
 This guide takes you from nothing to playing the 2D Battle Cats game in Roblox. You never have to write or edit code. Every step is a click or a download.
 
 **What you'll end up with:**
@@ -8,7 +10,7 @@ This guide takes you from nothing to playing the 2D Battle Cats game in Roblox. 
 - 772 cats, 902 stages, real cat and enemy animations, castles and backgrounds
 - abilities such as freeze, waves, crits and barriers, shown with the game's own effect animations
 - the real buttons and screens: battle buttons, Cat Cannon, Victory! / Defeat..., and the Upgrade screen with Catfruit Evolution
-- seven modes:
+- eight modes:
   - **Story** (the real stages)
   - **Roguelike**: endless waves, Catfood, Gacha Balls and the real Rare Cat Capsules
   - **Cat vs Cat**: against another player online, or against the computer at 5 difficulty levels, with **8 game modes** such as **Gacha Battle** (10 capsule rolls each, then fight), Uber Fest, Mirror Match and Roulette
@@ -16,7 +18,9 @@ This guide takes you from nothing to playing the 2D Battle Cats game in Roblox. 
   - **Boss Rush**: the story's bosses back to back, at 4 difficulties
   - **Endless Survival**: waves that keep getting tougher, with a boss every 5th wave. How long can you last?
   - **Daily Challenge**: a different stage with a special twist every day, for bonus XP
+  - **Raids** (new): one giant boss a week with its own huge health bar. Deal as much damage as you can with your own team.
 - a **Cat Guide** to browse all 772 cats, watch each form move, and read its stats and abilities
+- **your own collection (new in v8)**: roll the real capsules with Cat Food to build up the cats you really own, make **teams**, power cats up past the original game with **stars** and **Ascension**, and take your team into the team modes and the new weekly **Raids** against giant bosses. Your progress is saved.
 
 **Time needed:** about 15 minutes (most of it is installing Roblox Studio).
 
@@ -34,11 +38,12 @@ This guide takes you from nothing to playing the 2D Battle Cats game in Roblox. 
 8. [Sandbox mode](#8-sandbox-mode)
 9. [Boss Rush](#9-boss-rush)
 10. [Endless Survival, Daily Challenge and the Cat Guide](#10-endless-survival-daily-challenge-and-the-cat-guide)
-11. [Change settings (optional)](#11-change-settings-optional)
-12. [Put the game on Roblox so you can play it outside Studio](#12-put-the-game-on-roblox-so-you-can-play-it-outside-studio)
-13. [Arcade-screen mode (optional)](#13-arcade-screen-mode-optional)
-14. [Troubleshooting](#14-troubleshooting)
-15. [Glossary](#15-glossary)
+11. [Your collection: Gacha, teams, tiers and Raids (new in v8)](#11-your-collection-gacha-teams-tiers-and-raids)
+12. [Change settings (optional)](#12-change-settings-optional)
+13. [Put the game on Roblox so you can play it outside Studio](#13-put-the-game-on-roblox-so-you-can-play-it-outside-studio)
+14. [Arcade-screen mode (optional)](#14-arcade-screen-mode-optional)
+15. [Troubleshooting](#15-troubleshooting)
+16. [Glossary](#16-glossary)
 
 ---
 
@@ -189,14 +194,16 @@ On the left of the Cat vs Cat screen, pick a **game mode** first (the descriptio
 
 | Mode | What happens |
 |---|---|
-| **Classic** | Your own **LINEUP**, at your levels and forms, against theirs. |
+| **Classic** | Your own **team** (from MY CATS & TEAMS), at its levels, stars and forms, against theirs. |
 | **Gacha Battle** | Both players roll the same real Rare Cat Capsule **10 times**. Your 10 cats are shown next to theirs, then you fight with whatever you pulled (Lv 30). |
 | **Uber Fest** | 10 random Uber and Legend Rare cats each, Lv 50, strongest form. |
 | **Mirror Match** | Both players get the **same** 10 random cats. Only skill decides. |
 | **Roulette** | Every time you send out a cat, that button turns into a different random cat. |
-| **Fever Rush** | Triple money, half recharge time, a fast Cat Cannon, smaller bases, and only 2 minutes. |
-| **Glass Cannon** | Every unit has a third of its health and does double damage. |
+| **Fever Rush** | Your team, with triple money, half recharge time, a fast Cat Cannon, smaller bases, and only 2 minutes. |
+| **Glass Cannon** | Your team, but every unit has a third of its health and does double damage. |
 | **Penny Pinchers** | 10 random cheap cats each (600 money or less), Lv 40, but only half the money income. |
+
+**Team modes vs fun modes.** Classic, Fever Rush and Glass Cannon are **team modes**: you play with the cats you really own (section 11), and the server checks your team, so nobody can bring cats they don't have. The other five are **fun modes**: everybody gets the same kind of random cats, so your collection doesn't matter. The description under the buttons says which kind a mode is. Every Cat vs Cat match pays Cat Food and XP into your collection (more for a win; nothing for quitting).
 
 In the modes that hand out random cats (Gacha Battle, Uber Fest, Mirror Match, Penny Pinchers), both lineups are revealed one capsule at a time before the fight. Against the computer, click **FIGHT!** when you're ready; online, the match starts by itself after a few seconds.
 
@@ -226,7 +233,7 @@ Both players need to be in the **same game server**.
 5. The match starts in both windows. The second player sees the field the other way round, so their own base is always on the right.
 6. To finish, click **Cleanup** (red button) in the Test tab.
 
-**In the published game (section 12):**
+**In the published game (section 13):**
 
 - You and a friend join the same server. The easiest way is to join from your friend's profile ("Join"), or start the game at the same time while the server has room.
 - Both of you click **CAT VS CAT**, pick the same game mode, and click **Find Opponent**.
@@ -277,7 +284,8 @@ The story's bosses, one after another.
 
 2. One boss comes at a time. Each one is a bit stronger than the last, and there's a short break in between.
 3. The enemy base **can't be damaged**: you win by beating **every boss**. Each boss must be beaten within **150 seconds** (the timer is at the top), or you lose.
-4. XP you win goes to your Upgrade screen (LINEUP > Upgrade / Evolve), so you can level your cats for the next try.
+4. Boss Rush is a **team mode**: you fight with your active team from **MY CATS & TEAMS** (section 11). The **My Team** button opens it.
+5. You get Cat Food and XP for your collection for every boss you beat, plus a bonus and Catfruit for clearing the whole rush.
 
 ---
 
@@ -317,7 +325,102 @@ The story's bosses, one after another.
 
 ---
 
-## 11. Change settings (optional)
+## 11. Your collection: Gacha, teams, tiers and Raids
+
+New in v8. Next to the "pick any cat" fun, you now **build up your own cats** and take them into the modes where it matters.
+
+**Where you can use any cat, and where you need your own:**
+
+| Any cat you like (unchanged) | Your own team |
+|---|---|
+| Story (PLAY), Sandbox, Roguelike, Endless Survival, Daily Challenge, the LINEUP button | Cat vs Cat **Classic**, **Fever Rush** and **Glass Cannon**, **Boss Rush**, **Raids** |
+
+You start with the 9 basic cats (Cat, Tank, Axe, Gross, Cow, Bird, Fish, Lizard, Titan) at level 10, **1,500 Cat Food** (one 11-roll), **3 Rare Tickets** and 40,000 XP.
+
+### Earning Cat Food and XP
+
+Everything you play pays into your collection. The rewards show in green on the result window, starting with *Account:*.
+
+| What you do | Reward |
+|---|---|
+| Win a story stage | 80 Cat Food, 3,000 XP |
+| Beat the computer in Cat vs Cat | 60 to 300 Cat Food (by its level), plus XP. A loss still gives a little. |
+| Play Cat vs Cat online | 400 Cat Food for a win, 200 for a draw, 120 for a loss (nothing for quitting) |
+| Boss Rush | Cat Food and XP for every boss beaten; a bonus and Catfruit for clearing it all |
+| Endless Survival | 15 Cat Food and 400 XP per wave survived; Catfruit from wave 10 |
+| Daily Challenge (first win of the day) | 500 Cat Food, 1 Rare Ticket, 1 Catfruit |
+| A Roguelike boss wave | 400 Cat Food, 8,000 XP |
+| Raids | depends on the tier and your medal (see below) |
+
+### GACHA: roll for real cats
+
+1. On the title screen, click **GACHA**.
+2. On the left are **today's 3 capsule sets** (the real ones from the game). They change every day, and everyone gets the same ones.
+3. Click a set to see its chances and its Uber Rares, then roll:
+   - **Roll x1**: 150 Cat Food.
+   - **Roll x11**: 1,500 Cat Food, for 11 cats. It always has at least one Super Rare or better.
+   - **Rare Ticket x1**: one free roll at the normal chances.
+4. **Pity:** if you go 90 rolls without an Uber or Legend Rare, the next one is guaranteed. The screen counts down for you.
+5. The results show every cat you got. **NEW!** means it joined your collection. A cat you already have becomes a **copy** (used for stars, below). Once a cat has enough copies for all 5 stars, extra copies turn into Cat Food.
+
+### MY CATS & TEAMS
+
+Click **MY CATS & TEAMS** on the title screen (or the **My Team** button in Cat vs Cat, Boss Rush and Raids).
+
+- **Teams:** you have 3 teams of up to 10 cats. Click a team's tab to look at it, **Use This Team** to make it the one you play with, and **Edit Team** to change it. The team editor is the normal lineup screen, but it only offers cats you own.
+- **Your cats:** the list on the right shows every cat you own, best rarity first. Click one to see its tiers and power it up.
+- **Upgrade / Evolve:** the real Upgrade screen. Levels cost XP; true and ultra forms need Catfruit, like the original.
+
+### Tiers beyond the original game
+
+| Tier | How you get it | What it does |
+|---|---|---|
+| **Level** and **form** | XP and Catfruit (like the original) | the original game's stats |
+| **Stars** (1 to 5) | spend copies from duplicate pulls: 1, 2, 3, 4, then 5 copies | **+8 % health and attack per star** (+40 % at 5 stars) |
+| **Ascension** (I, II, III) | a cat at 5 stars, max level and its final form, plus XP and Cat Food | **+10 %, +12 %, +15 %** more on top |
+| **Bonds** | the mix of cats in a team | **Basic Brigade** (5+ Normal cats): +15 %. **Rare Pride** (4+ Rares): +8 %. **Uber Alliance** (3+ Uber / Legend): +6 %. **Full House** (10 cats with a Rare, a Super Rare and an Uber): +5 %. |
+
+All of these show up in battle: a 5-star cat really has 40 % more health and attack.
+
+**Team Power and Rank.** Every team gets one number for how strong it is (from its cats' health, attack, level, stars, ascension and bonds), and a rank:
+
+| Rank | Team Power | Roughly |
+|---|---|---|
+| Bronze | 0 | the starter cats |
+| Silver | 5,000 | Rare cats around level 30 |
+| Gold | 12,000 | Super Rares around level 30 |
+| Platinum | 30,000 | Ubers around level 30 |
+| Diamond | 60,000 | Ubers at level 50 in true form, with stars |
+| Mythic | 100,000 | maxed, 5-star, ascended Ubers |
+
+### RAIDS
+
+1. Click **RAIDS** on the title screen. There's **one raid boss each week** (Teacher Bun Bun, Dark Emperor Nyandam, Ururun Wolf, Bun Bun Black, Daboo of the Dead, Relic Bun-Bun), the same for everyone.
+2. Pick a tier. Harder tiers need a higher Team Rank. A locked tier tells you what you need.
+
+| Tier | Needs | Boss health | Time |
+|---|---|---|---|
+| Normal | any team | 40,000 | 2:00 |
+| Hard | Silver | 100,000 | 2:00 |
+| Expert | Gold | 180,000 | 2:30 |
+| Nightmare | Diamond | 1,200,000 | 2:30 |
+| Mythic | Mythic | 4,000,000 | 3:00 |
+
+3. The raid boss has its own huge health bar (shown at the top). Its base can't be hurt, and your base is extra sturdy, so it's a **damage race**. When it drops **below half health it ENRAGES** and hits 50 % harder.
+4. Your medal depends on how much of its health you remove: **Bronze** at 25 %, **Silver** at 50 %, **Gold** if you defeat it. Better medals pay more Cat Food, XP, Catfruit and (on the top tiers) Rare Tickets. Your best medal per tier is shown.
+5. **Everyone's raid:** every player's raid damage on the server is added to one giant shared health bar (200 million). When it's beaten, everyone who raided that week can click **Claim Reward** for a big bonus (3,000 Cat Food, 3 Rare Tickets, 3 Catfruit).
+
+> The raids are built so that more can be added later: co-op raids where several players fight the same boss together, extra phases, and new bosses all plug into the same pieces.
+
+### Saving your progress
+
+- **In a published game** (section 13), your cats, teams, Cat Food and so on are **saved automatically** when you leave, every few minutes, and after big moments like a roll. They're there next time you play.
+- **In Studio**, saving only works if the game has been published once and **Home > Game Settings > Security > "Enable Studio Access to API Services"** is on. Otherwise your collection lasts until you press Stop, and starts fresh next time.
+- The server does all the gacha rolls, power-ups and rewards and checks them, so nobody can give themselves cats or Cat Food by changing their own game.
+
+---
+
+## 12. Change settings (optional)
 
 You can tweak the game without coding. You only change a number or a word.
 
@@ -332,7 +435,7 @@ You can tweak the game without coding. You only change a number or a word.
 | `Config.CAT_BASE_HP = 8000` | Your base's health | `20000` makes it easier |
 | `Config.DEFAULT_CAT_LEVEL = 20` | Starting level for your cats | `30` |
 | `Config.CANNON_DAMAGE = 600` | Cat Cannon power | `2000` |
-| `Config.DISPLAY_MODE = "Screen"` | Full screen, or arcade machine | `"Arcade"` (see section 13) |
+| `Config.DISPLAY_MODE = "Screen"` | Full screen, or arcade machine | `"Arcade"` (see section 14) |
 | `Config.SHOW_ABILITY_TEXT = false` | Extra pop-up words for abilities (the real game has none) | `true` shows them |
 | `Config.START_XP = 3000000` | XP you start with for upgrading and evolving | `10000000` |
 | `Config.START_CATFRUIT = 5` | How many of every Catfruit you start with | `50` lets you evolve right away |
@@ -349,11 +452,11 @@ You can tweak the game without coding. You only change a number or a word.
 
 ---
 
-## 12. Put the game on Roblox so you can play it outside Studio
+## 13. Put the game on Roblox so you can play it outside Studio
 
 This step is optional. Playing inside Studio (section 4) always works and always shows the real art. You need it to play **Cat vs Cat online** with friends on their own computers.
 
-### 12a. Publish (keep it private)
+### 13a. Publish (keep it private)
 
 1. In Studio, click **File > Publish to Roblox**.
 2. Choose **Create new game…**, type a name (e.g. *My Battle Cats*), and click **Create**.
@@ -361,7 +464,7 @@ This step is optional. Playing inside Studio (section 4) always works and always
 
 > **Important:** The Battle Cats art belongs to PONOS (and PAC-MAN to Bandai Namco). Keep the game **private**, or share it only with friends, so it doesn't get taken down. New games start private, so just don't make it public.
 
-### 12b. Turn on the setting that shows the real art in a published game
+### 13b. Turn on the setting that shows the real art in a published game
 
 In a published game, Roblox only allows the "draw pictures from data" feature this game uses (called *EditableImage*) if two things are true:
 
@@ -378,7 +481,7 @@ In a published game, Roblox only allows the "draw pictures from data" feature th
 3. Turn on **"Allow Mesh / Image APIs"**.
 4. Click **Save**.
 
-### 12c. Play it
+### 13c. Play it
 
 Go to **create.roblox.com > Creations**, click your game, then click **Play**. As the owner, you can play your own private game.
 
@@ -388,11 +491,11 @@ For **Cat vs Cat online**, your friend joins your server (from your profile, cli
 
 ---
 
-## 13. Arcade-screen mode (optional)
+## 14. Arcade-screen mode (optional)
 
 Instead of filling your screen, the same 2D game can play on a big arcade machine screen inside a 3D room. The gameplay stays 2D; the camera just looks at the screen.
 
-1. Open **Config** (section 11).
+1. Open **Config** (section 12).
 2. Change `Config.DISPLAY_MODE = "Screen"` to `Config.DISPLAY_MODE = "Arcade"`. Keep the quote marks.
 3. Press **Play**.
 
@@ -400,7 +503,7 @@ To go back, change it to `"Screen"`.
 
 ---
 
-## 14. Troubleshooting
+## 15. Troubleshooting
 
 **Studio seems frozen when opening the file.**
 
@@ -412,7 +515,7 @@ To go back, change it to `"Screen"`.
 - **In Studio:** open **View > Output**. If you see a line starting with `[BattleCats] using placeholder art`, read the reason after it.
   - Usually Studio just needs restarting.
   - If the reason mentions *SpriteServer*, check that **ServerScriptService** in Explorer contains **SpriteServer** and a **SpriteData** folder. If they're missing, download the file again.
-- **In a published game:** you're missing step **12b**. You need both the ID verification and the "Allow Mesh / Image APIs" switch.
+- **In a published game:** you're missing step **13b**. You need both the ID verification and the "Allow Mesh / Image APIs" switch.
 
 **"Loading art…" never goes away.**
 
@@ -426,7 +529,7 @@ To go back, change it to `"Screen"`.
 **I can't evolve a cat.**
 
 - Evolved forms need **level 10**. True / Ultra forms need the level shown in the Catfruit Evolution window (often 30), the Catfruit, and the XP.
-- Win stages to earn XP and Catfruit, or raise `Config.START_XP` / `Config.START_CATFRUIT` (section 11).
+- Win stages to earn XP and Catfruit, or raise `Config.START_XP` / `Config.START_CATFRUIT` (section 12).
 - Some cats have no True Form, so the Evolve button disappears once they reach their last form.
 
 **"Find Opponent" keeps waiting.**
@@ -440,7 +543,20 @@ To go back, change it to `"Screen"`.
 
 **I lose every Boss Rush.**
 
-- Start with **Easy**, level your cats with the XP you win, and use cats that are strong against the boss (search for them in LINEUP). Each boss must fall within 150 seconds.
+- Boss Rush uses your **own team** (section 11). Start with **Easy**, level your cats with the XP you win, roll for stronger cats in **GACHA**, and use cats that are strong against the bosses. Each boss must fall within 150 seconds.
+
+**My collection was reset / my cats are gone.**
+
+- In Studio, saving needs the game to be published and **"Enable Studio Access to API Services"** turned on (section 11, *Saving your progress*). Otherwise each Play starts with a fresh collection.
+- In a published game, progress is saved when you leave. If Roblox's save service is down, the game says nothing but won't overwrite your old save; your real progress comes back next time.
+
+**A raid tier is grey and won't start.**
+
+- It needs a higher **Team Rank**. Click it to see which one. Raise your Team Power in **MY CATS & TEAMS**: level up, evolve, add stars, or roll for stronger cats.
+
+**"Not enough Cat Food" in GACHA.**
+
+- Win story stages, play Cat vs Cat, Boss Rush, Endless, the Daily Challenge and Raids. They all pay Cat Food (section 11).
 
 **The capsule machine doesn't animate.**
 
@@ -465,7 +581,7 @@ To go back, change it to `"Screen"`.
 
 ---
 
-## 15. Glossary
+## 16. Glossary
 
 - **Roblox Studio**: the free program for building Roblox games. It's where you open the file.
 - **`.rbxlx` file**: a Roblox game saved as a file on your computer.
@@ -477,6 +593,12 @@ To go back, change it to `"Screen"`.
 - **Gacha Ball / Rare Cat Capsule**: one roll of the capsule machine, which gives a random rare, super rare, Uber or Legend cat.
 - **Sandbox**: a free-play mode with no goal, where you place any units you like.
 - **Uber / Legend Rare**: the rarest (and usually strongest) cats in the capsules.
+- **Cat Food**: what you spend on capsule rolls in GACHA. You earn it in every mode.
+- **Copies / Stars**: duplicate cats from capsules become copies; spend copies to give a cat stars (+8 % health and attack each).
+- **Ascension**: a power-up past the original game's maximum, for a fully upgraded 5-star cat.
+- **Team Power / Rank**: one number (and a rank from Bronze to Mythic) for how strong your team is. Raid tiers need a rank.
+- **Raid**: a weekly battle against one giant boss with a huge health bar, scored by how much damage you do.
+- **DataStore**: Roblox's save system. It keeps your collection between visits.
 
 ---
 

@@ -212,6 +212,7 @@ local Players = service("Players")
 local lp = M.newInstance("Player")
 lp.Name = "Tester"
 rawget(lp, "__props").DisplayName = "Tester"
+rawget(lp, "__props").UserId = 1001
 local pg = M.newInstance("PlayerGui")
 pg.Name = "PlayerGui"
 pg.Parent = lp

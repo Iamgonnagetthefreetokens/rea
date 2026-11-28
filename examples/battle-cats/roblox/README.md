@@ -106,7 +106,23 @@ Roblox normally needs every image uploaded to get an asset id, and bulk upload n
 - **Endless Survival** (`Extras.storyEnemies` / `Extras.endlessWave`): every story enemy ranked by strength; each wave draws from a window that climbs 4.5 % of the list per wave, then +12 % magnification per wave past 18. 3 + wave/2 enemies (max 12), a story boss every 5th wave, no metal before wave 6. Next wave after a clear (3 s) or after 75 s. XP = 400 × wave for every cleared wave.
 - **Daily Challenge** (`Extras.daily`): a seeded pick (UTC day number) of an Empire of Cats / Stories of Legend stage plus one of 7 rule twists (`Extras.DAILY_TWISTS`), same for every player. Reward 3–5× the stage XP, once a day.
 - **Cat Guide**: every cat by rarity / search, looping walk + attack preview, level-scaled stats, abilities in words (`Extras.describe`), "put in lineup".
+- **Raids** (`Raid.lua`, v8): one weekly boss (`Progression.raidOf(week)`, 6 bosses), 5 tiers gated by Team Rank, a protected enemy base and a sturdy cat base (`BASE_HP`), the boss spawned after 3 s with a fixed HP pool and `attackMag = tier.atk × 2250 / enemy atk`, enrage at 50 % (×1.5). `Raid.new(Battle, Config, Data, Progression, lineup, raidIdx, tierIdx, rng)` → per frame `battle:step()` then `Raid.step(rb)`; medals at 25 / 50 / 100 % of the boss HP. Every player's raid damage feeds a shared weekly pool (`COMMUNITY_HP`, DataStore `BattleCatsRaids_v1`).
 - **Battle rules** (`opts.rules` in `Battle.new`, all deterministic): `income`, `startMoney`, `walletStart`, `recharge`, `cannonCharge`, `hpMult`, `atkMult`, `timeLimit`, `roulette`, `freeMoney`, `instantRecharge`, `godBases`, `protectEnemyBase`.
+
+## Team-based progression (v8)
+
+Free-pick modes are unchanged: **Story, Sandbox, Roguelike, Endless, Daily** and the LINEUP button let you use any cat. The **team modes** use the account's own cats: Cat vs Cat **Classic / Fever Rush / Glass Cannon** (`team = true` in `VersusModes`), **Boss Rush** and **Raids**.
+
+- **`Progression.lua`** (pure Lua, shared by server and client): the account profile and every rule.
+  - Profile: `food`, `tickets`, `xp`, `cats["id"] = {lv, f, st, cp, asc}`, `fruit`, `pity`, 3 `teams` of 10, `team`, `claims`, `daily`, `raid`, `stats`. `Progression.migrate` cleans any loaded save.
+  - **Gacha**: today's 3 real capsule sets from `Data/Gacha.lua` (seeded by UTC day); 150 Cat Food per roll, 11 for 1,500 with a guaranteed Super Rare+, Rare Tickets roll the normal capsule, Uber pity at 90. Duplicates become copies (capped; overflow → Cat Food).
+  - **Tiers past the original**: level / form (the original rules, via `UpgradeRules.lua`), **stars** 1–5 from copies (+8 % HP / ATK each), **Ascension** I–III for a maxed 5-star final form (+10 / 12 / 15 %), team **bonds** (+5–15 %). The total multiplier (capped at ×4) is carried into battle as lineup entry `[4]` (`Battle.buildSlots`).
+  - **Team Power / Rank**: Bronze 0, Silver 5k, Gold 12k, Platinum 30k, Diamond 60k, Mythic 100k.
+  - **Rewards** (`Progression.claim(kind, ...)`): story, bossrush, endless, daily (once per UTC day), rogue, vsai, raid; each validated and capped. Online versus rewards are granted by `VersusServer` only.
+  - `Progression.act(p, action, now, rng, ...)` is the single entry point: `get`, `pull`, `setTeam`, `useTeam`, `starUp`, `ascend`, `claim`, `community`, plus the upgrade kinds.
+- **`src/server/BattleCatsProfiles.lua`** + **`ProfileServer.server.lua`**: the authoritative profile service. RemoteFunction `BattleCatsProfile` → `{ok, result, profile, community}`; DataStore `BattleCatsProfiles_v1` (key `p_<UserId>`), autosave every 180 s, save on leave and `BindToClose`, rate limit 12 calls/s. A save that failed to load is never overwritten. Without DataStore access (Studio without API access) it runs in memory.
+- **Client**: GACHA, MY CATS & TEAMS (team tabs, team editor offering only owned cats, Star Up / Ascend / Upgrade) and RAIDS screens; an *Account:* reward line on every result window. With no server script (client-only tests) the same rules run locally.
+- **Extending raids**: a raid is a `Progression.RAIDS` entry (enemy id + name) plus the shared `Progression.RAID_TIERS`; `Raid.lua` takes any lineup, so co-op (several lineups / players on one boss), extra phases (hook `Raid.step`) and new bosses plug in without touching the battle engine.
 
 ## Rebuilding from scratch
 
@@ -149,7 +165,11 @@ python tests/test_client.py                 # real client vs. a mocked Roblox AP
                                             # a roguelike wave + capsule roll, vs computer, an online match against
                                             # the real VersusServer, Gacha Battle reveal, Roulette, an online Gacha
                                             # Battle, the sandbox panel, a Boss Rush, the Cat Guide, an Endless run and the
-                                            # Daily Challenge; Lua sprite decoder vs Python
+                                            # Daily Challenge; v8: account rewards, an 11-roll, team edit / star / upgrade,
+                                            # a Normal raid, the Mythic lock; Lua sprite decoder vs Python
+                                            # (TC_WATCHDOG=<seconds> prints a traceback if it ever hangs)
+python tests/test_progression.py            # v8 rules: gacha rates / pity / copies, stars, ascension, bonds, ranks,
+                                            # rewards and caps, raid battles, a save surviving a JSON (DataStore-style) round trip
 python tests/test_client.py --no-editable   # same with EditableImage disabled -> placeholder fallback
 python tests/test_assets.py                 # every form of every cat has its model and deploy icon in SpriteData
 ```
@@ -169,13 +189,18 @@ roblox/
     VersusModes.lua                   the 8 Cat vs Cat game modes (Gacha Battle, Roulette, ...)
     Anim.lua, Effects.lua, Sheet.lua  skeletal animation player, battle effects, UI sheet pictures
     UpgradeScreen.lua                 the Upgrade / Catfruit Evolution screen
+    UpgradeRules.lua                  level / evolve rules (shared with the server)
+    Progression.lua                   v8 account: gacha, stars, ascension, teams, bonds, ranks, rewards, raids
+    Raid.lua                          v8 raid battles (weekly boss, tiers, enrage, medals)
     SpriteAtlas.lua                   fetch / decode / EditableImage cache, frame selection
     Sprites.lua                       unit visuals (atlas -> uploaded image -> placeholder)
     UI.lua, Assets.lua                GUI helpers, optional uploaded-image ids
     Data/Cats, Enemies, Chapters, Backgrounds, Gacha   generated game data
   src/server/                         -> ServerScriptService
     SpriteServer.server.lua           serves atlases on demand
-    VersusServer.server.lua           Cat vs Cat matchmaking + authoritative battles
+    VersusServer.server.lua           Cat vs Cat matchmaking + authoritative battles (team modes use saved teams)
+    BattleCatsProfiles.lua            v8 profile service (DataStore saves, rewards, gacha on the server)
+    ProfileServer.server.lua          starts the profile service
     SpriteData/                       embedded atlases (generated)
   src/client/BattleCatsClient.client.lua     -> StarterPlayerScripts (all screens)
   assets/atlases/*.png                the same atlases as PNG files (generated)
@@ -184,12 +209,14 @@ roblox/
   docs/versus-preview.jpg             Cat vs Cat against the computer
   docs/gacha-preview.jpg              the roguelike Rare Cat Capsule machine
   docs/modes-preview.jpg              Cat vs Cat game modes, Gacha Battle reveal, Sandbox, Boss Rush
+  docs/v7-preview.jpg                 Endless, Daily Challenge, Cat Guide
+  docs/v8-preview.jpg                 Gacha, My Cats & Teams, Raids
 ```
 
 ## Simplifications vs. the original
 
 - Not modelled: treasures, combos, talents, metal killer, multi-range LD (only the first range), wave block, and the cat-side zombie behaviour.
-- No save data. The lineup, level and roguelike run reset each session.
+- Only the v8 account (cats, teams, Cat Food, raids) is saved. The free-pick lineup, its levels and the roguelike run reset each session.
 - Cat vs Cat uses one fixed battlefield; online matches pair players in the same server.
 
 > **Copyright:** The Battle Cats art and names belong to PONOS, and PAC-MAN belongs to Bandai Namco. This is a fan project: keep the place private or for personal testing.

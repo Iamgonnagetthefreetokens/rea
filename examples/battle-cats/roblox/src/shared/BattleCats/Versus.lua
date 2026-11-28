@@ -53,7 +53,9 @@ function Versus.sanitizeLineup(lineup, Data, Config)
 				form = math.max(1, math.min(math.floor(form), #cat.f))
 				local maxLv = ((cat.ml and cat.ml > 0) and cat.ml or Config.MAX_CAT_LEVEL) + (cat.mp or 0)
 				level = math.max(1, math.min(math.floor(level), maxLv))
-				out[#out + 1] = { id, form, level }
+				-- [4] = the roster's stat bonus (Progression.lua), kept within sane bounds
+				local bonus = tonumber(e[4])
+				out[#out + 1] = { id, form, level, bonus and math.max(1, math.min(bonus, 4)) or nil }
 			end
 		end
 	end

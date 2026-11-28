@@ -7,7 +7,7 @@ happens on and sends the presses to both players, whose games replay the same ba
 frame (see Versus.lua). Leaving a match counts as giving up.
 
 Messages on ReplicatedStorage.BattleCatsVersus (RemoteEvent):
-  client -> server  "queue", lineup, modeKey | "cancel" | "ready" | "input", action, slot | "leave"
+  client -> server  "queue", lineup, modeKey (team modes ignore the lineup: the server uses the player's team) | "cancel" | "ready" | "input", action, slot | "leave"
   server -> client  "queued", waiting | "start", info | "tick", frame, inputs | "end", result, reason
 ]]
 
@@ -23,6 +23,9 @@ local VersusModes = require(BC:WaitForChild("VersusModes"))
 local DataFolder = BC:WaitForChild("Data")
 local Data = { Cats = require(DataFolder:WaitForChild("Cats")), Enemies = require(DataFolder:WaitForChild("Enemies")) }
 local Gacha = DataFolder:FindFirstChild("Gacha") and require(DataFolder.Gacha) or nil
+-- v8: team modes use the player's real team (their account profile), not a lineup the client sends
+local Profiles = require(script.Parent:WaitForChild("BattleCatsProfiles"))
+local Progression = Profiles.Progression
 
 local remote = ReplicatedStorage:FindFirstChild(Versus.REMOTE)
 if not remote then
@@ -56,6 +59,12 @@ local function finish(m, result, reason)
 	for _, p in ipairs(m.players) do
 		local r = result
 		if m.sides[p] == "enemy" then r = (result == "win") and "lose" or ((result == "lose") and "win" or result) end
+		-- Cat Food and XP for playing online (win / draw / loss)
+		-- (nothing for quitting, nor for matches that ended within 20 seconds)
+		local reward = Progression.REWARDS.versus[r]
+		local quit = (r == "lose") and (reason == "gave up" or reason == "left the game")
+		local long = m.battle.frame >= 20 * Config.FPS
+		if reward and p.Parent and not quit and long then pcall(Profiles.award, p, reward) end
 		if p.Parent then remote:FireClient(p, "end", r, reason) end
 		matchOf[p] = nil
 	end
@@ -90,8 +99,14 @@ remote.OnServerEvent:Connect(function(player, kind, x, y)
 	if kind == "queue" then
 		if matchOf[player] then return end
 		removeFromQueue(player)
-		local lineup = Versus.sanitizeLineup(x, Data, Config)
 		local modeKey = (type(y) == "string" and VersusModes.BY_KEY[y]) and y or "classic"
+		local lineup
+		if VersusModes.BY_KEY[modeKey].team then
+			local ok, team = pcall(Profiles.teamLineup, player)
+			lineup = Versus.sanitizeLineup(ok and team or {}, Data, Config)
+		else
+			lineup = Versus.sanitizeLineup(x, Data, Config)
+		end
 		queue[#queue + 1] = { player = player, lineup = lineup, mode = modeKey }
 		-- match with the first player waiting for the same mode
 		local first

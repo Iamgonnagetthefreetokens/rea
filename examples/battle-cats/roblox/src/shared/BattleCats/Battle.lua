@@ -149,7 +149,9 @@ function Battle.buildSlots(self, lineup)
 				catId = entry[1], form = formIndex, level = level,
 				name = cat.n[formIndex] or cat.n[1] or ("Cat " .. entry[1]),
 				cost = math.min(f[7], cfg.MAX_DEPLOY_COST or f[7]), recharge = recharge, cooldown = 0, stats = f,
-				mult = Battle.levelMultiplier(cat.g, level),
+				-- entry[4]: the account roster's stat bonus (stars, ascension, team bonds; Progression.lua)
+				mult = Battle.levelMultiplier(cat.g, level) * math.max(0.1, math.min(tonumber(entry[4]) or 1, 4)),
+				bonus = entry[4],
 			}
 		end
 	end
@@ -259,8 +261,10 @@ function Battle:spawnEnemy(sp, side)
 	local s, m = e.s, sp.mag / 100
 	local hm, am = modeMult(self)
 	local ab = e.ab or nil
+	-- raid bosses: sp.hp sets the health directly (the attack still follows mag)
+	local hp = sp.hp and math.floor(sp.hp) or math.floor(s[1] * m * hm)
 	local u = newUnit(self, side, (side == "cat") and self.catSpawnX or self.enemySpawnX, {
-		hp = math.max(1, math.floor(s[1] * m * hm)), kb = s[2], speed = s[3], tba = s[5], range = s[6],
+		hp = math.max(1, hp), kb = s[2], speed = s[3], tba = s[5], range = s[6],
 		area = s[8] == 1, al = e.al, ab = ab, traits = e.t,
 		hits = buildHits({ s[4], s[9] }, ab, m * am),
 	}, { enemyId = sp.enemyId, name = e.n, traits = e.t, boss = sp.boss, money = s[7], layerRange = sp.layer, soul = e.d })
@@ -321,7 +325,7 @@ function Battle:spawnUnit(spec, side)
 	side = (side == "enemy") and "enemy" or "cat"
 	if self.result then return nil end
 	if spec.kind == "enemy" then
-		return self:spawnEnemy({ enemyId = spec.id, mag = spec.mag or 100, boss = spec.boss, layer = { 0, 9 } }, side)
+		return self:spawnEnemy({ enemyId = spec.id, mag = spec.mag or 100, hp = spec.hp, boss = spec.boss, layer = { 0, 9 } }, side)
 	end
 	local slot = Battle.buildSlots(self, { { spec.id, spec.form or 1, spec.level or self.cfg.DEFAULT_CAT_LEVEL } })[1]
 	if not slot then return nil end

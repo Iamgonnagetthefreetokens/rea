@@ -46,10 +46,12 @@ G.Roguelike = load(L, ROOT / "Roguelike.lua")
 G.Versus = load(L, ROOT / "Versus.lua")
 G.VersusAI = load(L, ROOT / "VersusAI.lua")
 G.VersusModes = load(L, ROOT / "VersusModes.lua")
-# UpgradeScreen's game rules (levelUp / evolve) without its UI
+# UpgradeScreen's game rules (levelUp / evolve, from UpgradeRules.lua) without its UI
+G.UpgradeRules = load(L, ROOT / "UpgradeRules.lua")
 G.UpgradeScreen = L.eval("""function(src)
   local fn = assert(loadstring(src))
-  setfenv(fn, setmetatable({ require = function() return {} end, script = { Parent = {} } }, { __index = _G }))
+  setfenv(fn, setmetatable({ require = function(m) if m == "UpgradeRules" then return UpgradeRules end return {} end,
+    script = { Parent = { UpgradeRules = "UpgradeRules" } } }, { __index = _G }))
   return fn()
 end""")((ROOT / "UpgradeScreen.lua").read_text("utf-8"))
 

@@ -1,0 +1,703 @@
+--[[
+Account progression (v8): the cats you really own, built with the gacha, and the teams you
+make from them. Sandbox / Story / Endless / Daily / Roguelike keep "pick any cat"; the TEAM modes
+(Cat vs Cat Classic / Fever Rush / Glass Cannon, Boss Rush, Raids) use your active team.
+
+Pure Lua (no Roblox services) so the server (authoritative, saves to a DataStore) and the client
+(shows it) run the very same rules. Call Progression.setup{ Data, Config, Gacha, Battle, Rules }
+once (Rules = UpgradeRules.lua) before anything else.
+
+Profile (saved; every table key is a string so DataStores / remotes keep it intact):
+  food, tickets, xp           Cat Food (gacha), Rare Tickets (free normal-rate pull), XP (level ups)
+  cats["id"] = { lv, f, st, cp, asc }   level, highest form, stars 0-5, spare copies, ascension 0-3
+  fruit["itemId"] = count     Catfruit for true / ultra forms
+  pity = { u = n }            pulls since the last Uber / Legend
+  teams = { { name, slots = { {id, form}, ... } } x3 }, team = active team index
+  claims["kind"] = os.time(), daily = last day number, raid = { best = { ["key:tier"] = dmg }, done = {...} }
+  stats = { pulls, wins, raids }
+
+Tiers beyond the original game
+  Stars (Awakening)  duplicates become copies; spend 1/2/3/4/5 copies for 1-5 stars, +8% HP & ATK each
+  Ascension I-III    needs 5 stars, max level and final form; +10/+12/+15% HP & ATK, costs XP + Cat Food
+  Bonds              team make-up bonuses (see BONDS)
+  Team Power / Rank  one number for how strong a team is; Raid tiers ask for a rank
+]]
+local Progression = {}
+
+local Data, Config, Gacha, Battle, Rules
+
+function Progression.setup(ctx)
+	Data, Config, Gacha, Battle, Rules = ctx.Data, ctx.Config, ctx.Gacha, ctx.Battle, ctx.Rules
+	Progression._fruitIds = nil
+	return Progression
+end
+
+---------------------------------------------------------------- tuning
+Progression.VERSION = 1
+Progression.REMOTE = "BattleCatsProfile"
+Progression.PULL_COST = 150          -- Cat Food per capsule
+Progression.ELEVEN_COST = 1500       -- 11 capsules for the price of 10
+Progression.UBER_PITY = 90           -- an Uber / Legend by this many pulls without one
+Progression.FEATURED = 3             -- banners on offer each day
+Progression.TEAMS = 3
+Progression.TEAM_SIZE = 10
+Progression.NEW_CAT_LEVEL = 1        -- like the original: new cats start at Lv 1
+Progression.STAR_COST = { 1, 2, 3, 4, 5 }
+Progression.STAR_BONUS = 0.08
+Progression.MAX_STARS = 5
+Progression.ASCEND = {
+	{ name = "Ascended I", xp = 150000, food = 3000, bonus = 0.10 },
+	{ name = "Ascended II", xp = 400000, food = 6000, bonus = 0.12 },
+	{ name = "Ascended III", xp = 900000, food = 12000, bonus = 0.15 },
+}
+Progression.MAX_BONUS = 4            -- a cat's stat multiplier from stars / ascension / bonds can't pass this
+-- spare copies past 5 stars turn into Cat Food
+Progression.COPY_FOOD = { [0] = 10, [1] = 20, [2] = 30, [3] = 80, [4] = 300, [5] = 1000 }
+Progression.RARITY_LETTER = { r = 2, s = 3, u = 4, l = 5 }
+Progression.RARITY_NAMES = { [0] = "Normal", [1] = "Special", [2] = "Rare", [3] = "Super Rare", [4] = "Uber Rare", [5] = "Legend Rare" }
+Progression.START = { food = 1500, tickets = 3, xp = 40000, cats = { 0, 1, 2, 3, 4, 5, 6, 7, 8 }, level = 10 }
+
+Progression.RANKS = {
+	{ name = "Bronze", power = 0, color = { 205, 140, 90 } },
+	{ name = "Silver", power = 5000, color = { 200, 210, 225 } },      -- e.g. Rare cats at Lv 30
+	{ name = "Gold", power = 12000, color = { 255, 210, 80 } },        -- Super Rares at Lv 30
+	{ name = "Platinum", power = 30000, color = { 150, 235, 225 } },   -- Ubers at Lv 30
+	{ name = "Diamond", power = 60000, color = { 140, 190, 255 } },    -- Ubers at Lv 50, true forms, stars
+	{ name = "Mythic", power = 100000, color = { 255, 120, 200 } },    -- maxed, starred, ascended
+}
+
+-- team bonuses: fn(counts) -> active?; counts = { byRarity = {[0..5]=n}, total = n }
+Progression.BONDS = {
+	{ key = "basic", name = "Basic Brigade", desc = "5+ Normal cats: +15% HP & ATK", mult = 0.15,
+		on = function(c) return (c.byRarity[0] or 0) >= 5 end },
+	{ key = "rare", name = "Rare Pride", desc = "4+ Rare cats: +8% HP & ATK", mult = 0.08,
+		on = function(c) return (c.byRarity[2] or 0) >= 4 end },
+	{ key = "uber", name = "Uber Alliance", desc = "3+ Uber / Legend cats: +6% HP & ATK", mult = 0.06,
+		on = function(c) return (c.byRarity[4] or 0) + (c.byRarity[5] or 0) >= 3 end },
+	{ key = "full", name = "Full House", desc = "10 cats incl. a Rare, Super Rare and Uber: +5% HP & ATK", mult = 0.05,
+		on = function(c) return c.total >= 10 and (c.byRarity[2] or 0) > 0 and (c.byRarity[3] or 0) > 0
+			and ((c.byRarity[4] or 0) + (c.byRarity[5] or 0)) > 0 end },
+}
+
+-- rewards for finishing things (the server checks cooldowns / caps)
+Progression.REWARDS = {
+	story = { cooldown = 20, food = 80, xp = 3000 },
+	vsai = { cooldown = 30 },        -- by AI level, see rewardFor
+	versus = { win = { food = 400, xp = 10000 }, draw = { food = 200, xp = 5000 }, lose = { food = 120, xp = 3000 } },
+	bossrush = { cooldown = 60 },
+	endless = { cooldown = 60 },
+	daily = { food = 500, tickets = 1, fruit = 1 },
+	rogue = { cooldown = 120, food = 400, xp = 8000 },
+	raid = { cooldown = 60 },
+}
+
+---------------------------------------------------------------- raids
+-- one boss a week (the rotation is the same for everyone); every tier makes it tougher
+Progression.RAIDS = {
+	{ key = "bunbun", name = "Teacher Bun Bun", enemyId = 24, bg = 0, enrage = "ATK x1.5 below half health" },
+	{ key = "nyandam", name = "Dark Emperor Nyandam", enemyId = 23, bg = 0, enrage = "ATK x1.5 below half health" },
+	{ key = "ururun", name = "Ururun Wolf", enemyId = 45, bg = 0, enrage = "ATK x1.5 below half health" },
+	{ key = "black", name = "Bun Bun Black", enemyId = 50, bg = 0, enrage = "ATK x1.5 below half health" },
+	{ key = "daboo", name = "Daboo of the Dead", enemyId = 317, bg = 0, enrage = "ATK x1.5 below half health" },
+	{ key = "relic", name = "Relic Bun-Bun", enemyId = 406, bg = 0, enrage = "ATK x1.5 below half health" },
+}
+-- hp = the boss's health (independent of the enemy's own); atk = its attack (%), with every boss's
+-- attack first scaled to the same base (Raid.ATK_REF); rank = the Team Rank needed (Progression.RANKS)
+-- (tuned with the computer playing: a team of the required rank usually earns Bronze to Silver)
+Progression.RAID_TIERS = {
+	{ name = "Normal", rank = 1, hp = 40000, atk = 8, time = 120, reward = { food = 300, xp = 8000 } },
+	{ name = "Hard", rank = 2, hp = 100000, atk = 12, time = 120, reward = { food = 600, xp = 20000, fruit = 1 } },
+	{ name = "Expert", rank = 3, hp = 180000, atk = 20, time = 150, reward = { food = 1000, xp = 50000, fruit = 2 } },
+	{ name = "Nightmare", rank = 5, hp = 1200000, atk = 45, time = 150, reward = { food = 1600, xp = 120000, fruit = 3, tickets = 1 } },
+	{ name = "Mythic", rank = 6, hp = 4000000, atk = 90, time = 180, reward = { food = 2500, xp = 300000, fruit = 4, tickets = 2 } },
+}
+-- medals by share of the boss's health removed; the reward is scaled by the medal
+Progression.MEDALS = {
+	{ name = "Bronze", share = 0.25, scale = 0.4 },
+	{ name = "Silver", share = 0.5, scale = 0.7 },
+	{ name = "Gold", share = 1, scale = 1 },
+}
+-- the shared "community" pool: every raider's damage on a server chips at one giant health bar
+Progression.COMMUNITY_HP = 200000000
+Progression.COMMUNITY_REWARD = { food = 3000, tickets = 3, fruit = 3 }
+
+function Progression.weekNumber(t)
+	return math.floor(((t or os.time()) / 86400 + 3) / 7)    -- weeks start on Monday
+end
+
+function Progression.raidOf(week)
+	local list = Progression.RAIDS
+	return list[(week % #list) + 1]
+end
+
+---------------------------------------------------------------- helpers
+local function key(id) return tostring(math.floor(id)) end
+
+local function catRarity(id)
+	local cat = Data.Cats[id]
+	return (cat and cat.r) or 2
+end
+
+local function maxLevel(cat)
+	return Rules.maxLevel(cat, Config)
+end
+
+function Progression.copyFoodValue(id)
+	return Progression.COPY_FOOD[catRarity(id)] or 30
+end
+
+local function newTeams()
+	local teams = {}
+	for i = 1, Progression.TEAMS do teams[i] = { name = "Team " .. i, slots = {} } end
+	return teams
+end
+
+function Progression.new()
+	local S = Progression.START
+	local p = { v = Progression.VERSION, food = S.food, tickets = S.tickets, xp = S.xp, cats = {}, fruit = {},
+		pity = { u = 0 }, teams = newTeams(), team = 1, claims = {}, daily = -1,
+		raid = { best = {}, done = {} }, stats = { pulls = 0, wins = 0, raids = 0 } }
+	for _, id in ipairs(S.cats) do
+		local cat = Data.Cats[id]
+		if cat then
+			p.cats[key(id)] = { lv = math.min(S.level, maxLevel(cat)), f = 1, st = 0, cp = 0, asc = 0 }
+			local slots = p.teams[1].slots
+			slots[#slots + 1] = { id, 1 }
+		end
+	end
+	return p
+end
+
+-- fill in anything missing / drop anything invalid (profiles loaded from a DataStore)
+function Progression.migrate(p)
+	if type(p) ~= "table" then return Progression.new() end
+	local fresh = Progression.new()
+	for _, k in ipairs({ "food", "tickets", "xp" }) do
+		p[k] = math.max(0, math.floor(tonumber(p[k]) or fresh[k]))
+	end
+	p.v = Progression.VERSION
+	p.cats = type(p.cats) == "table" and p.cats or {}
+	for k, c in pairs(p.cats) do
+		local id = tonumber(k)
+		local cat = id and Data.Cats[id]
+		if not cat or type(c) ~= "table" then
+			p.cats[k] = nil
+		else
+			c.lv = math.max(1, math.min(math.floor(tonumber(c.lv) or 1), maxLevel(cat)))
+			c.f = math.max(1, math.min(math.floor(tonumber(c.f) or 1), #cat.f))
+			c.st = math.max(0, math.min(math.floor(tonumber(c.st) or 0), Progression.MAX_STARS))
+			c.cp = math.max(0, math.floor(tonumber(c.cp) or 0))
+			c.asc = math.max(0, math.min(math.floor(tonumber(c.asc) or 0), #Progression.ASCEND))
+		end
+	end
+	p.fruit = type(p.fruit) == "table" and p.fruit or {}
+	p.pity = type(p.pity) == "table" and p.pity or { u = 0 }
+	p.pity.u = math.max(0, math.floor(tonumber(p.pity.u) or 0))
+	p.teams = type(p.teams) == "table" and p.teams or newTeams()
+	for i = 1, Progression.TEAMS do
+		local t = p.teams[i]
+		if type(t) ~= "table" then t = { name = "Team " .. i, slots = {} }; p.teams[i] = t end
+		t.name = type(t.name) == "string" and t.name:sub(1, 20) or ("Team " .. i)
+		Progression.setTeam(p, i, t.slots)
+	end
+	p.team = math.max(1, math.min(math.floor(tonumber(p.team) or 1), Progression.TEAMS))
+	p.claims = type(p.claims) == "table" and p.claims or {}
+	p.daily = math.floor(tonumber(p.daily) or -1)
+	p.raid = type(p.raid) == "table" and p.raid or {}
+	p.raid.best = type(p.raid.best) == "table" and p.raid.best or {}
+	p.raid.done = type(p.raid.done) == "table" and p.raid.done or {}
+	p.stats = type(p.stats) == "table" and p.stats or { pulls = 0, wins = 0, raids = 0 }
+	return p
+end
+
+function Progression.entry(p, id)
+	return id and p.cats[key(id)] or nil
+end
+
+function Progression.owns(p, id)
+	return Progression.entry(p, id) ~= nil
+end
+
+-- owned ids, sorted by rarity (best first) then id
+function Progression.ownedIds(p)
+	local ids = {}
+	for k in pairs(p.cats) do ids[#ids + 1] = tonumber(k) end
+	table.sort(ids, function(a, b)
+		local ra, rb = catRarity(a), catRarity(b)
+		if ra ~= rb then return ra > rb end
+		return a < b
+	end)
+	return ids
+end
+
+function Progression.ownedSet(p)
+	local set = {}
+	for k in pairs(p.cats) do set[tonumber(k)] = true end
+	return set
+end
+
+---------------------------------------------------------------- level ups / evolutions (UpgradeRules)
+-- the profile as the table UpgradeRules / UpgradeScreen expect (numeric keys)
+function Progression.upgradeState(p)
+	local st = { xp = p.xp, levels = {}, forms = {}, level = 1,
+		fruit = setmetatable({}, { __index = function() return 0 end }) }
+	for k, c in pairs(p.cats) do
+		local id = tonumber(k)
+		st.levels[id] = c.lv
+		st.forms[id] = c.f
+	end
+	for k, n in pairs(p.fruit) do st.fruit[tonumber(k)] = n end
+	return st
+end
+
+function Progression.applyUpgradeState(p, st)
+	p.xp = math.max(0, math.floor(st.xp or p.xp))
+	for k, c in pairs(p.cats) do
+		local id = tonumber(k)
+		c.lv = st.levels[id] or c.lv
+		c.f = st.forms[id] or c.f
+	end
+	for id, n in pairs(st.fruit) do
+		if type(id) == "number" then p.fruit[key(id)] = math.max(0, n) end
+	end
+end
+
+local function upgrade(p, id, fn)
+	if not Progression.owns(p, id) then return false, "not owned" end
+	local st = Progression.upgradeState(p)
+	-- forms count from what the profile unlocked (form 2 needs Lv 10, like the original)
+	local ok, extra = fn(st, Config, Data, id)
+	if ok then Progression.applyUpgradeState(p, st) end
+	return ok, extra
+end
+
+function Progression.levelUp(p, id)
+	return upgrade(p, id, Rules.levelUp)
+end
+
+function Progression.evolve(p, id)
+	return upgrade(p, id, Rules.evolve)
+end
+
+---------------------------------------------------------------- stars / ascension
+function Progression.starCost(c)
+	return Progression.STAR_COST[(c.st or 0) + 1]
+end
+
+function Progression.starUp(p, id)
+	local c = Progression.entry(p, id)
+	if not c then return false, "not owned" end
+	local cost = Progression.starCost(c)
+	if not cost then return false, "max" end
+	if c.cp < cost then return false, "copies" end
+	c.cp = c.cp - cost
+	c.st = c.st + 1
+	return true, c.st
+end
+
+-- what the next ascension needs, and why it can't happen yet ("ok" | "stars" | "level" | "form" | "xp" | "food" | "max")
+function Progression.ascendStatus(p, id)
+	local c = Progression.entry(p, id)
+	local cat = Data.Cats[id]
+	if not c or not cat then return nil, "not owned" end
+	local nextA = Progression.ASCEND[c.asc + 1]
+	if not nextA then return nil, "max" end
+	if c.st < Progression.MAX_STARS then return nextA, "stars" end
+	if c.lv < maxLevel(cat) then return nextA, "level" end
+	if c.f < #cat.f then return nextA, "form" end
+	if p.xp < nextA.xp then return nextA, "xp" end
+	if p.food < nextA.food then return nextA, "food" end
+	return nextA, "ok"
+end
+
+function Progression.ascend(p, id)
+	local nextA, why = Progression.ascendStatus(p, id)
+	if why ~= "ok" then return false, why end
+	local c = Progression.entry(p, id)
+	p.xp = p.xp - nextA.xp
+	p.food = p.food - nextA.food
+	c.asc = c.asc + 1
+	return true, c.asc
+end
+
+-- the cat's own stat multiplier (stars x ascension), not counting team bonds
+function Progression.catBonus(p, id)
+	local c = Progression.entry(p, id)
+	if not c then return 1 end
+	local m = 1 + Progression.STAR_BONUS * c.st
+	for i = 1, c.asc do m = m * (1 + Progression.ASCEND[i].bonus) end
+	return m
+end
+
+-- "★★★ Ascended I" style tier text
+function Progression.tierText(c)
+	if not c then return "" end
+	local s = string.rep("*", c.st or 0)
+	if (c.asc or 0) > 0 then s = s .. (s ~= "" and " " or "") .. Progression.ASCEND[c.asc].name end
+	return s
+end
+
+---------------------------------------------------------------- teams
+-- set team `idx` to `slots` ({ {id, form}, ... }): only owned cats, no repeats, max 10, forms clamped
+function Progression.setTeam(p, idx, slots, name)
+	local t = p.teams[idx]
+	if not t then return false end
+	local out, seen = {}, {}
+	if type(slots) == "table" then
+		for i = 1, Progression.TEAM_SIZE do
+			local e = slots[i]
+			if type(e) == "table" then
+				local id = tonumber(e[1])
+				local c = id and Progression.entry(p, id)
+				if c and not seen[id] then
+					seen[id] = true
+					out[#out + 1] = { id, math.max(1, math.min(math.floor(tonumber(e[2]) or c.f), c.f)) }
+				end
+			end
+		end
+	end
+	t.slots = out
+	if type(name) == "string" and name ~= "" then t.name = name:sub(1, 20) end
+	return true
+end
+
+function Progression.teamCounts(p, idx)
+	local t = p.teams[idx or p.team]
+	local c = { byRarity = {}, total = 0 }
+	for _, e in ipairs(t and t.slots or {}) do
+		local r = catRarity(e[1])
+		c.byRarity[r] = (c.byRarity[r] or 0) + 1
+		c.total = c.total + 1
+	end
+	return c
+end
+
+function Progression.bonds(p, idx)
+	local counts, active, mult = Progression.teamCounts(p, idx), {}, 1
+	for _, b in ipairs(Progression.BONDS) do
+		if b.on(counts) then
+			active[#active + 1] = b
+			mult = mult * (1 + b.mult)
+		end
+	end
+	return active, mult
+end
+
+-- the battle lineup for team `idx` (default active): { {id, form, level, statMult}, ... }
+function Progression.teamLineup(p, idx)
+	idx = idx or p.team
+	local t = p.teams[idx]
+	local _, bondMult = Progression.bonds(p, idx)
+	local out = {}
+	for _, e in ipairs(t and t.slots or {}) do
+		local c = Progression.entry(p, e[1])
+		if c then
+			local m = math.min(Progression.MAX_BONUS, Progression.catBonus(p, e[1]) * bondMult)
+			out[#out + 1] = { e[1], math.min(e[2] or c.f, c.f), c.lv, math.floor(m * 1000 + 0.5) / 1000 }
+		end
+	end
+	return out
+end
+
+-- one cat's power: sqrt(health x damage per second) with level, stars, ascension (and bonds via mult)
+function Progression.catPower(id, form, level, mult)
+	local cat = Data.Cats[id]
+	if not cat then return 0 end
+	local f = cat.f[math.max(1, math.min(form or 1, #cat.f))]
+	local lm = (Battle and Battle.levelMultiplier(cat.g, level or 1) or 1) * (mult or 1)
+	local hp = f[1] * lm
+	local dps = f[4] * lm * 30 / math.max(f[5] or 30, 10)
+	if f[9] == 1 then dps = dps * 1.3 end        -- area attackers hit crowds
+	return math.floor(math.sqrt(hp * dps) / 4)
+end
+
+function Progression.teamPower(p, idx)
+	local total = 0
+	for _, e in ipairs(Progression.teamLineup(p, idx)) do
+		total = total + Progression.catPower(e[1], e[2], e[3], e[4])
+	end
+	return total
+end
+
+function Progression.rankOf(power)
+	local idx = 1
+	for i, r in ipairs(Progression.RANKS) do
+		if power >= r.power then idx = i end
+	end
+	return Progression.RANKS[idx], idx
+end
+
+---------------------------------------------------------------- gacha
+-- the banners on offer on `day` (indexes into Gacha.banners); the same for everyone
+function Progression.featured(day)
+	local list, out, used = (Gacha and Gacha.banners) or {}, {}, {}
+	local n = #list
+	if n == 0 then return out end
+	local s = (day * 2654435761) % 4294967296
+	local guard = 0
+	while #out < math.min(Progression.FEATURED, n) and guard < 100 do
+		guard = guard + 1
+		s = (s * 1103515245 + 12345) % 2147483648
+		local i = (s % n) + 1
+		if not used[i] then used[i] = true; out[#out + 1] = i end
+	end
+	table.sort(out)
+	return out
+end
+
+function Progression.isFeatured(day, bannerIndex)
+	for _, i in ipairs(Progression.featured(day)) do
+		if i == bannerIndex then return true end
+	end
+	return false
+end
+
+local function rollRarity(rng, rates, banner, minRarity)
+	local r = rng(1, 10000)
+	local acc, rarity = 0, "r"
+	for _, k in ipairs({ "l", "u", "s", "r" }) do
+		acc = acc + (rates[k] or 0)
+		if r <= acc and #(banner[k] or {}) > 0 then rarity = k; break end
+	end
+	if minRarity == "u" and rarity ~= "u" and rarity ~= "l" then rarity = "u" end
+	if minRarity == "s" and rarity == "r" then rarity = "s" end
+	if #(banner[rarity] or {}) == 0 then rarity = (#(banner.u or {}) > 0 and (minRarity == "u")) and "u" or "r" end
+	return rarity
+end
+
+-- give the player one copy of `id`: a new cat, a copy for stars, or Cat Food once fully starred
+local function grantCat(p, id)
+	local c = Progression.entry(p, id)
+	if not c then
+		local cat = Data.Cats[id]
+		p.cats[key(id)] = { lv = math.min(Progression.NEW_CAT_LEVEL, maxLevel(cat)), f = 1, st = 0, cp = 0, asc = 0 }
+		return { new = true }
+	end
+	-- copies still needed for the remaining stars
+	local need = 0
+	for s = c.st + 1, Progression.MAX_STARS do need = need + Progression.STAR_COST[s] end
+	if c.cp < need then
+		c.cp = c.cp + 1
+		return { copy = true, copies = c.cp }
+	end
+	local food = Progression.copyFoodValue(id)
+	p.food = p.food + food
+	return { food = food }
+end
+
+-- pull `count` capsules (1 or 11) from banner `bannerIndex` on `day`. pay = "food" | "ticket"
+-- returns { {id, rarity, new, copy, copies, food}, ... } or nil, reason
+function Progression.pull(p, bannerIndex, count, pay, day, rng)
+	rng = rng or math.random
+	local banner = Gacha and Gacha.banners[bannerIndex]
+	if not banner then return nil, "banner" end
+	if not Progression.isFeatured(day, bannerIndex) then return nil, "not featured" end
+	count = (count == 11) and 11 or 1
+	if pay == "ticket" then
+		if count ~= 1 then return nil, "ticket" end
+		if p.tickets < 1 then return nil, "tickets" end
+		p.tickets = p.tickets - 1
+	else
+		local cost = (count == 11) and Progression.ELEVEN_COST or Progression.PULL_COST
+		if p.food < cost then return nil, "food" end
+		p.food = p.food - cost
+	end
+	-- Rare Tickets always use the normal rates, like the original
+	local rates = (banner.fest and pay ~= "ticket") and Gacha.rates.fest or Gacha.rates.normal
+	local results, gotSuper = {}, false
+	for i = 1, count do
+		local minR
+		if p.pity.u + 1 >= Progression.UBER_PITY then minR = "u"
+		elseif count == 11 and i == count and not gotSuper then minR = "s" end
+		local rarity = rollRarity(rng, rates, banner, minR)
+		local list = banner[rarity]
+		local id = list[rng(1, #list)]
+		if rarity == "u" or rarity == "l" then p.pity.u = 0 else p.pity.u = p.pity.u + 1 end
+		if rarity ~= "r" then gotSuper = true end
+		local got = grantCat(p, id)
+		got.id, got.rarity = id, rarity
+		results[#results + 1] = got
+	end
+	p.stats.pulls = (p.stats.pulls or 0) + count
+	return results
+end
+
+---------------------------------------------------------------- rewards
+-- every Catfruit kind any cat uses
+function Progression.fruitIds()
+	if Progression._fruitIds then return Progression._fruitIds end
+	local set, list = {}, {}
+	for _, cat in pairs(Data.Cats) do
+		for _, ev in ipairs({ cat.tf or false, cat.uf or false }) do
+			if ev then
+				for _, m in ipairs(ev[3] or {}) do
+					if not set[m[1]] then set[m[1]] = true; list[#list + 1] = m[1] end
+				end
+			end
+		end
+	end
+	table.sort(list)
+	Progression._fruitIds = list
+	return list
+end
+
+-- `n` Catfruit: what the active team's next evolutions need first, otherwise random kinds
+local function giveFruit(p, n, rng)
+	local wanted = {}
+	for _, e in ipairs((p.teams[p.team] or {}).slots or {}) do
+		local c = Progression.entry(p, e[1])
+		local cat = Data.Cats[e[1]]
+		if c and cat then
+			local ev = Rules.evolveData(cat, c.f + 1)
+			for _, m in ipairs(ev and ev[3] or {}) do
+				if (p.fruit[key(m[1])] or 0) < m[2] then wanted[#wanted + 1] = m[1] end
+			end
+		end
+	end
+	local all = Progression.fruitIds()
+	local got = {}
+	for i = 1, n do
+		local id = wanted[i] or all[rng(1, math.max(1, #all))]
+		if id then
+			p.fruit[key(id)] = (p.fruit[key(id)] or 0) + 1
+			got[#got + 1] = id
+		end
+	end
+	return got
+end
+
+-- add a reward { food, xp, tickets, fruit = n } to the profile; returns what was given
+function Progression.grant(p, reward, rng)
+	rng = rng or math.random
+	local given = { food = 0, xp = 0, tickets = 0, fruit = {} }
+	if not reward then return given end
+	given.food = math.floor(reward.food or 0)
+	given.xp = math.floor(reward.xp or 0)
+	given.tickets = math.floor(reward.tickets or 0)
+	p.food = p.food + given.food
+	p.xp = p.xp + given.xp
+	p.tickets = p.tickets + given.tickets
+	if (reward.fruit or 0) > 0 then given.fruit = giveFruit(p, reward.fruit, rng) end
+	return given
+end
+
+local function scaled(r, s)
+	local out = {}
+	for k, v in pairs(r) do out[k] = (k == "fruit" or k == "tickets") and math.floor(v * s + 0.5) or math.floor(v * s) end
+	return out
+end
+
+-- the medal for removing `damage` of a raid tier's health
+function Progression.raidMedal(tier, damage)
+	local medal, idx = nil, 0
+	for i, m in ipairs(Progression.MEDALS) do
+		if damage >= tier.hp * m.share - 0.5 then medal, idx = m, i end
+	end
+	return medal, idx
+end
+
+-- the reward for `kind` (args from the client, all checked) or nil, reason
+-- story: win | vsai: level, result | bossrush: tier, cleared, total, win | endless: waves | daily: day
+-- rogue: win | raid: tierIndex, damage, week
+function Progression.rewardFor(p, kind, a, b, c, d)
+	if kind == "story" then
+		local R = Progression.REWARDS.story
+		return { food = R.food, xp = R.xp }
+	elseif kind == "vsai" then
+		local lv = math.max(1, math.min(5, math.floor(tonumber(a) or 1)))
+		if b == "win" then return { food = 60 * lv, xp = 2000 * lv } end
+		return { food = 15 * lv, xp = 500 * lv }
+	elseif kind == "bossrush" then
+		local tier = math.max(1, math.min(4, math.floor(tonumber(a) or 1)))
+		local cleared = math.max(0, math.min(12, math.floor(tonumber(b) or 0)))
+		local r = { food = 50 * tier * cleared, xp = 2500 * tier * cleared }
+		if c == true then
+			r.food = r.food + ({ 300, 700, 1500, 2500 })[tier]
+			r.fruit = tier
+		end
+		return r
+	elseif kind == "endless" then
+		local w = math.max(0, math.min(100, math.floor(tonumber(a) or 0)))
+		return { food = 15 * w, xp = 400 * w, fruit = (w >= 10) and 1 or 0 }
+	elseif kind == "daily" then
+		local R = Progression.REWARDS.daily
+		return { food = R.food, tickets = R.tickets, fruit = R.fruit }
+	elseif kind == "rogue" then
+		local R = Progression.REWARDS.rogue
+		return { food = R.food, xp = R.xp }
+	elseif kind == "raid" then
+		local tier = Progression.RAID_TIERS[math.floor(tonumber(a) or 0)]
+		if not tier then return nil, "tier" end
+		local dmg = math.max(0, math.min(tier.hp, math.floor(tonumber(b) or 0)))
+		local medal = Progression.raidMedal(tier, dmg)
+		if not medal then return { food = 50, xp = 1000 } end
+		return scaled(tier.reward, medal.scale)
+	end
+	return nil, "kind"
+end
+
+-- check and apply a reward claim (server). now = os.time(), day = day number
+function Progression.claim(p, kind, now, day, rng, a, b, c, d)
+	local R = Progression.REWARDS[kind]
+	if not R or kind == "versus" then return nil, "kind" end
+	if kind == "daily" then
+		if p.daily == day then return nil, "claimed" end
+		p.daily = day
+	else
+		local last = tonumber(p.claims[kind]) or 0
+		if R.cooldown and now - last < R.cooldown then return nil, "cooldown" end
+	end
+	if kind == "raid" then
+		local tier = Progression.RAID_TIERS[math.floor(tonumber(a) or 0)]
+		if not tier then return nil, "tier" end
+		local _, rankIdx = Progression.rankOf(Progression.teamPower(p))
+		if rankIdx < tier.rank then return nil, "rank" end
+	end
+	local reward, why = Progression.rewardFor(p, kind, a, b, c, d)
+	if not reward then return nil, why end
+	p.claims[kind] = now
+	if kind == "raid" then
+		local week = Progression.weekNumber(now)
+		local raid = Progression.raidOf(week)
+		local k = raid.key .. ":" .. math.floor(tonumber(a))
+		local dmg = math.floor(tonumber(b) or 0)
+		p.raid.best[k] = math.max(p.raid.best[k] or 0, math.min(dmg, Progression.RAID_TIERS[math.floor(tonumber(a))].hp))
+		p.stats.raids = (p.stats.raids or 0) + 1
+	end
+	if (kind == "vsai" and b == "win") or (kind == "bossrush" and c == true) then p.stats.wins = (p.stats.wins or 0) + 1 end
+	return Progression.grant(p, reward, rng)
+end
+
+---------------------------------------------------------------- client <-> server actions
+-- one entry point for everything a player can ask the server to do with their profile
+-- returns ok, result
+function Progression.act(p, action, now, rng, a, b, c, d)
+	now = now or os.time()
+	local day = math.floor(now / 86400)
+	if action == "pull" then
+		local res, why = Progression.pull(p, tonumber(a), tonumber(b), c, day, rng)
+		return res ~= nil, res or why
+	elseif action == "levelUp" then
+		return Progression.levelUp(p, tonumber(a))
+	elseif action == "evolve" then
+		return Progression.evolve(p, tonumber(a))
+	elseif action == "starUp" then
+		return Progression.starUp(p, tonumber(a))
+	elseif action == "ascend" then
+		return Progression.ascend(p, tonumber(a))
+	elseif action == "setTeam" then
+		local idx = math.floor(tonumber(a) or 0)
+		return Progression.setTeam(p, idx, b, c), idx
+	elseif action == "useTeam" then
+		local idx = math.floor(tonumber(a) or 0)
+		if not p.teams[idx] then return false end
+		p.team = idx
+		return true, idx
+	elseif action == "claim" then
+		local res, why = Progression.claim(p, a, now, day, rng, b, c, d)
+		return res ~= nil, res or why
+	end
+	return false, "action"
+end
+
+return Progression

@@ -19,8 +19,8 @@ local VersusModes = {}
 local BASE_HP = 60000
 
 VersusModes.LIST = {
-	{ key = "classic", name = "Classic", color = { 255, 214, 90 },
-		desc = "Your own lineup, levels and forms against theirs. The original Cat vs Cat." },
+	{ key = "classic", name = "Classic", color = { 255, 214, 90 }, team = true,
+		desc = "Your own team, levels, stars and forms against theirs. The original Cat vs Cat." },
 	{ key = "gacha", name = "Gacha Battle", color = { 255, 150, 200 }, reveal = true,
 		desc = "Both players roll the same real Rare Cat Capsule 10 times. Whatever you pull is your lineup (Lv 30). Pray to the gacha gods!" },
 	{ key = "uberfest", name = "Uber Fest", color = { 255, 120, 90 }, reveal = true,
@@ -29,9 +29,9 @@ VersusModes.LIST = {
 		desc = "Both players get the SAME 10 random cats. No luck, just skill." },
 	{ key = "roulette", name = "Roulette", color = { 180, 255, 150 },
 		desc = "Every time you send out a cat, its slot spins into a random new cat. Adapt or lose!" },
-	{ key = "rush", name = "Fever Rush", color = { 255, 90, 60 },
+	{ key = "rush", name = "Fever Rush", color = { 255, 90, 60 }, team = true,
 		desc = "Triple money, half recharge, a fast Cat Cannon and smaller bases. 2 minutes of madness." },
-	{ key = "glass", name = "Glass Cannon", color = { 210, 190, 255 },
+	{ key = "glass", name = "Glass Cannon", color = { 210, 190, 255 }, team = true,
 		desc = "Every unit has a third of its health and double damage. One mistake and it's over." },
 	{ key = "budget", name = "Penny Pinchers", color = { 200, 200, 160 },
 		desc = "10 random cheap cats each (600 money or less), at Lv 40. Half income, so spend wisely." },
@@ -135,7 +135,7 @@ end
 
 local function copyLineup(l)
 	local out = {}
-	for i, e in ipairs(l or {}) do out[i] = { e[1], e[2], e[3] } end
+	for i, e in ipairs(l or {}) do out[i] = { e[1], e[2], e[3], e[4] } end
 	return out
 end
 

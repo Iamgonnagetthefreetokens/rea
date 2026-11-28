@@ -24,85 +24,10 @@ local UpgradeScreen = {}
 -- the sheets and animations this screen uses
 UpgradeScreen.KEYS = { "upower", "utop", "ubtn", "unum", "uxp", "ufruit", "fevolve", "fevolve4" }
 
----------------------------------------------------------------- rules
-function UpgradeScreen.levelOf(state, Config, id)
-	return (state.levels and state.levels[id]) or state.level or Config.DEFAULT_CAT_LEVEL
-end
-
-function UpgradeScreen.maxLevel(cat, Config)
-	local ml = (cat.ml and cat.ml > 0) and cat.ml or (Config.MAX_CAT_LEVEL or 50)
-	return ml + (cat.mp or 0)
-end
-
--- XP to go from `level` to level + 1
-function UpgradeScreen.levelCost(cat, level)
-	local xp = cat.xp or {}
-	local base = xp[((level - 1) % 10) + 1] or 0
-	if base <= 0 then base = 200 * (((level - 1) % 10) + 1) end
-	return base * (math.floor((level - 1) / 10) + 1)
-end
-
--- the evolution data for reaching `form` (3 = true form, 4 = ultra form), or nil
-function UpgradeScreen.evolveData(cat, form)
-	if form == 3 then return cat.tf or nil end
-	if form == 4 then return cat.uf or nil end
-	return nil
-end
-
-function UpgradeScreen.unlockedForm(state, cat, id)
-	local f = state.forms and state.forms[id]
-	if f then return math.min(f, #cat.f) end
-	-- forms without catfruit requirements are open from the start
-	local open = math.min(2, #cat.f)
-	for form = 3, #cat.f do
-		if UpgradeScreen.evolveData(cat, form) then break end
-		open = form
-	end
-	return open
-end
-
--- can `id` evolve to its next form now? returns nextForm, reason ("ok" | "level" | "fruit" | "xp" | nil)
-function UpgradeScreen.evolveStatus(state, Config, Data, id)
-	local cat = Data.Cats[id]
-	local cur = UpgradeScreen.unlockedForm(state, cat, id)
-	local nextForm = cur + 1
-	if nextForm > #cat.f then return nil end
-	local level = UpgradeScreen.levelOf(state, Config, id)
-	if nextForm == 2 then return nextForm, (level >= 10) and "ok" or "level" end
-	local ev = UpgradeScreen.evolveData(cat, nextForm)
-	if not ev then return nextForm, "ok" end
-	if level < ev[1] then return nextForm, "level" end
-	for _, m in ipairs(ev[3] or {}) do
-		if ((state.fruit or {})[m[1]] or 0) < m[2] then return nextForm, "fruit" end
-	end
-	if (state.xp or 0) < (ev[2] or 0) then return nextForm, "xp" end
-	return nextForm, "ok"
-end
-
-function UpgradeScreen.evolve(state, Config, Data, id)
-	local nextForm, why = UpgradeScreen.evolveStatus(state, Config, Data, id)
-	if why ~= "ok" then return false end
-	local cat = Data.Cats[id]
-	local ev = UpgradeScreen.evolveData(cat, nextForm)
-	if ev then
-		for _, m in ipairs(ev[3] or {}) do state.fruit[m[1]] = state.fruit[m[1]] - m[2] end
-		state.xp = state.xp - (ev[2] or 0)
-	end
-	state.forms = state.forms or {}
-	state.forms[id] = nextForm
-	return true, nextForm
-end
-
-function UpgradeScreen.levelUp(state, Config, Data, id)
-	local cat = Data.Cats[id]
-	local level = UpgradeScreen.levelOf(state, Config, id)
-	if level >= UpgradeScreen.maxLevel(cat, Config) then return false end
-	local cost = UpgradeScreen.levelCost(cat, level)
-	if (state.xp or 0) < cost then return false end
-	state.xp = state.xp - cost
-	state.levels = state.levels or {}
-	state.levels[id] = level + 1
-	return true
+---------------------------------------------------------------- rules (UpgradeRules.lua)
+local UpgradeRules = require(script.Parent.UpgradeRules)
+for _, k in ipairs({ "levelOf", "maxLevel", "levelCost", "evolveData", "unlockedForm", "evolveStatus", "evolve", "levelUp" }) do
+	UpgradeScreen[k] = UpgradeRules[k]
 end
 
 ---------------------------------------------------------------- drawing helpers
