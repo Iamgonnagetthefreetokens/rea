@@ -32,6 +32,7 @@ local Extras = require(BC:WaitForChild("Extras"))
 local UpgradeRules = require(BC:WaitForChild("UpgradeRules"))
 local Progression = require(BC:WaitForChild("Progression"))
 local Raid = require(BC:WaitForChild("Raid"))
+local Advisor = require(BC:WaitForChild("Advisor"))
 local DataFolder = BC:WaitForChild("Data")
 local Data = { Cats = require(DataFolder:WaitForChild("Cats")), Enemies = require(DataFolder:WaitForChild("Enemies")) }
 local Backgrounds = require(DataFolder:WaitForChild("Backgrounds"))
@@ -41,6 +42,7 @@ local Chapters = require(DataFolder:WaitForChild("Chapters"))
 local Gacha = DataFolder:FindFirstChild("Gacha") and require(DataFolder.Gacha) or { rates = { normal = { r = 7000, s = 2500, u = 500, l = 0 } }, banners = {} }
 Data.Chapters = Chapters
 Progression.setup({ Data = Data, Config = Config, Gacha = Gacha, Battle = Battle, Rules = UpgradeRules })
+Advisor.setup({ Data = Data, Progression = Progression })
 
 local make, C = UI.make, UI.Colors
 local player = Players.LocalPlayer
@@ -166,6 +168,7 @@ local showRoguelike, showGacha, showVersus
 local showSandbox, showBossRush, showPulls
 local showGuide, showEndless, showDaily
 local showGachaHub, showPullResults, showTeams, showRaids
+local showPowerUp, showRanked, showAdvice, showRoom
 
 ---------------------------------------------------------------- account (v8): your real cats, teams and Cat Food
 -- The server keeps the profile (ServerScriptService.BattleCatsProfiles) and checks everything; with no
@@ -214,6 +217,17 @@ local function profile()
 	if not account.profile then serverCall("get") end
 	if not account.profile then account.profile = Progression.new() end
 	return account.profile
+end
+
+-- v10: the player's Power Ups and Treasures for a battle against the computer (never in Cat vs Cat)
+local function withPower(opts)
+	local ok, pw = pcall(Progression.power, profile())
+	if ok and pw then
+		opts.catBaseHp = opts.catBaseHp or pw.catBaseHp
+		opts.rules = opts.rules or {}
+		opts.rules.power = pw.rules
+	end
+	return opts
 end
 
 -- the active team as a battle lineup (team modes: Cat vs Cat Classic / Fever Rush / Glass Cannon, Boss Rush, Raids)
@@ -456,6 +470,8 @@ showTitle = function()
 		{ "CAT GUIDE", Color3.fromRGB(200, 225, 255), function() showGuide() end, "Look up every cat and enemy" },
 		{ "GACHA", Color3.fromRGB(255, 200, 120), function() showGachaHub() end, "Spend Cat Food on capsules to collect real cats" },
 		{ "MY CATS & TEAMS", Color3.fromRGB(150, 230, 220), function() showTeams(showTitle) end, "Your cats, stars, ascension and the 3 teams you build" },
+		{ "POWER UP", Color3.fromRGB(210, 190, 255), function() showPowerUp(showTitle) end, "Spend XP on your base's health, the Cat Cannon and the Worker Cat" },
+		{ "RANKED", Color3.fromRGB(255, 205, 130), function() showRanked(showTitle) end, "Climb the Cat vs Cat ladder - online or vs the computer" },
 		{ "LINEUP", C.panel, function() showLineup(showTitle) end, "The 10 cats you take into Story, Endless and Daily" },
 		{ "MY PROFILE", Color3.fromRGB(255, 225, 200), function() showProfile(showTitle) end, "Collection, records and stats" },
 	}
@@ -464,11 +480,14 @@ showTitle = function()
 		["RAIDS"] = (Progression.weekNumber(tonumber(p.claims and p.claims.raid) or 0) ~= week) and "NEW" or nil,
 		["GACHA"] = (p.tickets > 0) and tostring(p.tickets) or ((p.food >= Progression.ELEVEN_COST) and "x11" or nil),
 		["MY CATS & TEAMS"] = (ready > 0) and tostring(ready) or nil,
+		["POWER UP"] = (Progression.powerReady(p) > 0) and tostring(Progression.powerReady(p)) or nil,
 	}
-	local cols, w, gapX, h, gapY, y0 = 4, 0.2, 0.0133, 0.085, 0.018, 0.465
-	local x0 = (1 - (cols * w + (cols - 1) * gapX)) / 2
+	local cols, w, gapX, h, gapY, y0 = 5, 0.17, 0.012, 0.085, 0.018, 0.465
 	for i, m in ipairs(TITLE_MODES) do
 		local c, r = (i - 1) % cols, math.floor((i - 1) / cols)
+		-- (a short last row is centred)
+		local inRow = math.min(cols, #TITLE_MODES - r * cols)
+		local x0 = (1 - (inRow * w + (inRow - 1) * gapX)) / 2
 		local b = UI.button({ Text = m[1], Position = UDim2.new(x0 + c * (w + gapX), 0, y0 + r * (h + gapY), 0), Size = UDim2.new(w, 0, h, 0),
 			BackgroundColor3 = m[2], Parent = root }, m[3])
 		tip(b, m[4])
@@ -478,7 +497,7 @@ showTitle = function()
 	walletLine(root, 0.1, 0.83, 0.8, 0.055)
 	UI.label({ Text = "Enter: play   -   Esc: back   -   battle keys 1-0 deploy, Q worker, E cannon, P pause   -   Help has the rest",
 		Position = UDim2.new(0.05, 0, 0.91, 0), Size = UDim2.new(0.9, 0, 0.04, 0), TextColor3 = C.muted, Parent = root })
-	UI.label({ Text = "v9", Position = UDim2.new(0.93, 0, 0.955, 0), Size = UDim2.new(0.06, 0, 0.035, 0), TextColor3 = C.muted,
+	UI.label({ Text = "v10", Position = UDim2.new(0.93, 0, 0.955, 0), Size = UDim2.new(0.06, 0, 0.035, 0), TextColor3 = C.muted,
 		TextXAlignment = Enum.TextXAlignment.Right, Parent = root })
 	-- once a day, the login bonus
 	if not state.loginShown and (not p.login or p.login.day ~= today) then
@@ -602,8 +621,8 @@ local HELP = {
 	{ "Camera & speed", "Drag the field or use the arrow keys to look around; mouse wheel or + / - zooms. The x1 button speeds the battle up to x2 and x4 (remembered for next time)." },
 	{ "Pause", "P or Esc pauses. From the pause menu you can Restart or Quit. On a result window: Enter continues, R plays again, Esc goes back." },
 	{ "Menus", "Esc or Backspace goes back. Enter starts the main thing on a screen (PLAY on the title, your next stage on Stage Select). Hover over buttons for a short explanation." },
-	{ "Your account", "Win battles for Cat Food and XP. Spend Cat Food in GACHA for real cats. Story first clears pay triple; a map's last stage gives a Rare Ticket. Log in every day for the login bonus." },
-	{ "Teams", "Duplicates become copies for stars (+8% each). 5 stars + max level + final form unlock Ascension. Team modes (Boss Rush, Raids, some Cat vs Cat modes) use your active team." },
+	{ "Your account", "Win battles for Cat Food and XP. POWER UP spends XP on your base's health, Cat Cannon and Worker Cat; clearing stages opens plus levels and Treasures. Cat Food buys GACHA capsules." },
+	{ "Teams & Ranked", "Stars (+8% each) and Ascension make cats stronger. Tips on a stage and Meta Team build teams for you. RANKED: rated matches online or vs the computer; Private Room plays a friend." },
 }
 showHelp = function(back)
 	setScreen()
@@ -627,12 +646,18 @@ showStageSelect = function()
 	state.chapter = math.max(1, math.min(state.chapter, #Chapters))
 	state.map = math.max(1, math.min(state.map, #Chapters[state.chapter].maps))
 	gradient(Color3.fromRGB(255, 236, 190), Color3.fromRGB(255, 214, 150))
-	UI.label({ Text = "Select a Stage", Position = UDim2.new(0.02, 0, 0.02, 0), Size = UDim2.new(0.34, 0, 0.08, 0),
+	UI.label({ Text = "Select a Stage", Position = UDim2.new(0.02, 0, 0.02, 0), Size = UDim2.new(0.27, 0, 0.08, 0),
 		TextXAlignment = Enum.TextXAlignment.Left, Parent = root })
-	local progress = UI.label({ Text = "", Position = UDim2.new(0.36, 0, 0.035, 0), Size = UDim2.new(0.25, 0, 0.05, 0),
+	local progress = UI.label({ Text = "", Position = UDim2.new(0.3, 0, 0.035, 0), Size = UDim2.new(0.2, 0, 0.05, 0),
 		TextColor3 = C.muted, TextXAlignment = Enum.TextXAlignment.Left, Parent = root })
-	local lineupBtn = UI.button({ Text = "Lineup (Lv " .. state.level .. ")", Position = UDim2.new(0.62, 0, 0.025, 0),
-		Size = UDim2.new(0.2, 0, 0.07, 0), Parent = root }, function() showLineup(showStageSelect) end)
+	-- v10: Power Ups (your base's health and more) right where you need them
+	local pw = Progression.power(p)
+	local powerBtn = UI.button({ Text = "Power Up", Position = UDim2.new(0.51, 0, 0.025, 0), Size = UDim2.new(0.14, 0, 0.07, 0),
+		BackgroundColor3 = Color3.fromRGB(210, 190, 255), Parent = root }, function() showPowerUp(showStageSelect) end)
+	tip(powerBtn, "Your base has " .. UI.formatNumber(pw.catBaseHp) .. " HP - spend XP to make it (and the Cat Cannon, Worker Cat...) stronger")
+	if Progression.powerReady(p) > 0 then UI.badge(powerBtn, tostring(Progression.powerReady(p)), C.green) end
+	local lineupBtn = UI.button({ Text = "Lineup (Lv " .. state.level .. ")", Position = UDim2.new(0.66, 0, 0.025, 0),
+		Size = UDim2.new(0.17, 0, 0.07, 0), Parent = root }, function() showLineup(showStageSelect) end)
 	tip(lineupBtn, "Pick the 10 cats you take into Story battles")
 	UI.button({ Text = "Back", Position = UDim2.new(0.84, 0, 0.025, 0), Size = UDim2.new(0.14, 0, 0.07, 0),
 		BackgroundColor3 = C.panel, Parent = root }, showTitle)
@@ -691,16 +716,25 @@ showStageSelect = function()
 			local reward = Progression.storyReward(state.chapter, state.map, si, not done)
 			UI.label({ Text = "Base " .. UI.formatShort(st.baseHp) .. "   |   +" .. reward.food .. " food" .. ((reward.tickets or 0) > 0 and " +ticket" or ""),
 				Position = UDim2.new(0.58, 0, 0, 0), Size = UDim2.new(0.42, 0, 0.45, 0), TextXAlignment = Enum.TextXAlignment.Right, Parent = row })
-			local sub = table.concat(names, ", ")
-			if #bosses > 0 then sub = "BOSS: " .. table.concat(bosses, ", ") .. "  |  " .. sub end
-			UI.label({ Text = sub, Position = UDim2.new(0, 0, 0.52, 0), Size = UDim2.new(0.82, 0, 0.42, 0),
+			local shown = {}
+			for k = 1, math.min(4, #names) do shown[k] = names[k] end
+			local sub = table.concat(shown, ", ") .. ((#names > 4) and (" +" .. (#names - 4) .. " more") or "")
+			if #bosses > 0 then
+				local others = #names - 1
+				sub = "BOSS: " .. bosses[1] .. ((others > 0) and ("  |  +" .. others .. " other enem" .. ((others == 1) and "y" or "ies")) or "")
+			end
+			UI.label({ Text = sub, Position = UDim2.new(0, 0, 0.52, 0), Size = UDim2.new(0.6, 0, 0.42, 0),
 				TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = C.muted, Parent = row })
 			if done then tag(row, "CLEARED", C.green) elseif si == nxt then tag(row, "NEXT", C.accentDark) end
+			-- v10: the best team for this stage
+			local tipsBtn = UI.button({ Text = "Tips", Name = "Tips", Position = UDim2.new(0.66, 0, 0.54, 0), Size = UDim2.new(0.16, 0, 0.42, 0),
+				BackgroundColor3 = C.sky, ZIndex = 3, Parent = row }, function() showAdvice(state.chapter, state.map, si, showStageSelect) end)
+			tip(tipsBtn, "Which cats work best here")
 		end
 		-- scroll so your next stage is in view
 		stages.CanvasPosition = Vector2.new(0, (nxt and nxt > 3) and (nxt - 3) * (h + 6) or 0)
 		local n, total = mapProgress(state.chapter, state.map)
-		progress.Text = map.name .. ":  " .. n .. " / " .. total .. " cleared"
+		progress.Text = n .. " / " .. total .. " cleared"
 	end
 	renderMaps = function()
 		UI.clear(maps)
@@ -864,7 +898,7 @@ startBattle = function(ci, mi, si, mode)
 			end
 		end
 	end
-	local battle = mode.battle or Battle.new({ config = Config, data = Data, stage = stage, lineup = lineup })
+	local battle = mode.battle or Battle.new(withPower({ config = Config, data = Data, stage = stage, lineup = lineup }))
 	local side = mode.side or "cat"
 	-- ctl = this player's side of the battle (money, slots, Worker Cat, cannon, own base = catBase)
 	local ctl = mode.controller or battle:view(side)
@@ -1103,7 +1137,15 @@ startBattle = function(ci, mi, si, mode)
 	local function slotIcon(i)
 		local slot, ui = ctl.slots[i], slotUI[i]
 		if not slot or not ui or ui.icon then return end
-		local entry = SpriteAtlas.get("i" .. slot.catId .. "_" .. slot.form)
+		local ikey = "i" .. slot.catId .. "_" .. slot.form
+		local entry = SpriteAtlas.get(ikey)
+		if not (entry and entry.meta) and not SpriteAtlas.isMissing(ikey) then
+			-- v10: not loaded yet (Roulette's next cat): fetch it and look again shortly
+			SpriteAtlas.request(ikey)
+			ui.iconTries = (ui.iconTries or 0) + 1
+			if ui.iconTries <= 6 then task.delay(1.5, function() if ui.button.Parent and ctl.slots[i] == slot then slotIcon(i) end end) end
+			return
+		end
 		if entry and entry.meta then
 			local img = make("ImageLabel", { BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0.02, 0),
 				Size = UDim2.new(0.9, 0, 0.62, 0), ZIndex = 2, ScaleType = Enum.ScaleType.Fit, Parent = ui.button })
@@ -1120,6 +1162,7 @@ startBattle = function(ci, mi, si, mode)
 		local slot, ui = ctl.slots[i], slotUI[i]
 		if not slot or not ui then return end
 		if ui.icon then ui.icon:Destroy(); ui.icon = nil end
+		ui.iconTries = 0
 		ui.nameLabel.Text = slot.name
 		ui.nameLabel.Visible = true
 		ui.costLabel.Text = slot.cost .. "c"
@@ -1218,7 +1261,7 @@ startBattle = function(ci, mi, si, mode)
 		Sheet.set(hud.worker, ub, canUp and (blink and 24 or 6) or 5)
 		hud.workerLevel:set("L" .. ctl.walletLevel)
 		hud.workerCost:set(cost and (cost .. "c") or "M")
-		local charge = ctl.cannon / (battle.cannonFrames or Config.CANNON_CHARGE_FRAMES)
+		local charge = math.min(1, ctl.cannon / ((battle.cannonFramesFor and battle:cannonFramesFor(side)) or battle.cannonFrames or Config.CANNON_CHARGE_FRAMES))
 		local ready = ctl:cannonReady()
 		local shown = ready and 10 or math.floor(charge * 10)
 		for k = 1, 10 do hud.strips[k].Visible = k <= shown end   -- strip 1 = the bottom 10 %
@@ -1391,7 +1434,7 @@ startBattle = function(ci, mi, si, mode)
 				end
 			elseif k == "remove" then
 				local v = visuals[u.id]
-				if v then v.root:Destroy(); visuals[u.id] = nil end
+				if v then Sprites.release(v); v.root:Destroy(); visuals[u.id] = nil end
 			elseif k == "boss" then
 				spawnFx("fshock", { x = 700, layer = 9, z = 9 })
 				shake = 20
@@ -1496,7 +1539,7 @@ startBattle = function(ci, mi, si, mode)
 		local cost = ctl:walletUpgradeCost()
 		workerBtn.Text = cost and ("Worker Lv " .. ctl.walletLevel .. "\n" .. cost .. "c") or ("Worker Lv " .. ctl.walletLevel .. "\nMAX")
 		workerBtn.BackgroundColor3 = (cost and ctl.money >= cost) and C.accent or C.grey
-		local charge = ctl.cannon / (battle.cannonFrames or Config.CANNON_CHARGE_FRAMES)
+		local charge = math.min(1, ctl.cannon / ((battle.cannonFramesFor and battle:cannonFramesFor(side)) or battle.cannonFrames or Config.CANNON_CHARGE_FRAMES))
 		cannonFill.Size = UDim2.new(charge, 0, 0.18, 0)
 		cannonLabel.Text = ctl:cannonReady() and "FIRE!" or "CAT CANNON"
 		cannonBtn.BackgroundColor3 = ctl:cannonReady() and C.accent or C.grey
@@ -1652,6 +1695,23 @@ startBattle = function(ci, mi, si, mode)
 		if win and hasNext then
 			longButton("Next Stage", 0.1, 0.53, 0.8, 0.18, function() state.map = nextMi; startBattle(ci, nextMi, nextSi) end)
 		end
+		if not win then
+			-- v10: point the way forward (Power Ups for your base, a team that suits the stage)
+			local p = profile()
+			local lv = Progression.powerLevel(p, "base")
+			local cost = Progression.powerCost("base", lv)
+			local hint
+			if cost and lv < Progression.powerCap(p) then
+				local tr = Progression.treasures(p)
+				hint = string.format("Tip: Power Up your base to %s HP (%s XP)", UI.formatNumber(Progression.powerValue("base", lv + 1, tr.base)), UI.formatShort(cost))
+			else
+				hint = "Tip: " .. Advisor.summary(Advisor.threats(stage)) .. " Try Team Tips."
+			end
+			UI.label({ Text = hint, Name = "DefeatTip", Position = UDim2.new(0.06, 0, 0.24, 0), Size = UDim2.new(0.88, 0, 0.16, 0), ZIndex = 93,
+				TextWrapped = true, TextScaled = true, maxText = 22, TextColor3 = Color3.fromRGB(255, 240, 200), TextStrokeTransparency = 0.3, Parent = box })
+			longButton("Power Up", 0.1, 0.53, 0.38, 0.18, function() showPowerUp(showStageSelect) end)
+			longButton("Team Tips", 0.52, 0.53, 0.38, 0.18, function() showAdvice(ci, mi, si, showStageSelect) end)
+		end
 		longButton("Retry", 0.1, 0.75, 0.38, 0.18, function() startBattle(ci, mi, si) end)
 		longButton("Stages", 0.52, 0.75, 0.38, 0.18, showStageSelect)
 	end
@@ -1690,12 +1750,19 @@ startBattle = function(ci, mi, si, mode)
 		for _, k in ipairs(HUD_KEYS) do keys[#keys + 1] = k end
 		-- art a game mode needs later (Roulette's cats, Boss Rush's bosses)
 		for _, k in ipairs(mode.extraKeys or {}) do keys[#keys + 1] = k end
+		-- v10: this battle's art stays in memory while it lasts (only units' art comes and goes)
+		SpriteAtlas.newScene()
+		SpriteAtlas.pin(keys)
 		local ok, err = pcall(SpriteAtlas.load, keys, function(done, total)
 			if total > 0 and loadLabel.Parent then loadLabel.Text = string.format("Loading art %d / %d", done, total) end
 		end)
-		if ready then return end   -- the safety timer already started the battle
 		if not ok then warn("[BattleCats] sprite loading failed: " .. tostring(err)) end
 		if battle.closed then return end
+		if ready then
+			-- the safety timer already started the battle with simple shapes: put the art in now
+			for _, step in ipairs({ buildBackground, buildBases, addSlotIcons, addHudArt }) do pcall(step) end
+			return
+		end
 		if SpriteAtlas.status ~= "ok" and SpriteAtlas.status ~= "unknown" then
 			warn("[BattleCats] using placeholder art (" .. tostring(SpriteAtlas.status) .. "). See SETUP-GUIDE: enable 'Allow Mesh / Image APIs'.")
 		end
@@ -2369,7 +2436,7 @@ local function startSandbox()
 			{ "Clear Cats", function() battle:clearField("cat") end },
 			{ "Clear Enemies", function() battle:clearField("enemy") end },
 			{ "Heal Bases", function() battle:healBases() end },
-			{ "Fill Cannon", function() battle.cannon = battle.cannonFrames end },
+			{ "Fill Cannon", function() battle.cannon = battle.catCannonFrames or battle.cannonFrames end },
 		}
 		for i, a in ipairs(actions) do
 			btn(a[1], 0.02 + ((i - 1) % 2) * 0.49, 0.56 + math.floor((i - 1) / 2) * 0.13, 0.47, 0.11, a[2], nil, rulesPage)
@@ -2510,8 +2577,8 @@ local function startBossRush(ti)
 	local stage = { name = "Boss Rush - " .. tier.name, width = 4200, baseHp = 1000000, maxEnemies = 0,
 		bg = (bosses[1] and bosses[1].bg) or 0, castle = "ec000", xp = 0, energy = 0, e = {} }
 	-- v8: Boss Rush is a team mode: your own cats, levels and stars
-	local battle = Battle.new({ config = Config, data = Data, stage = stage, lineup = teamLineup(),
-		rules = { protectEnemyBase = true, walletStart = 2, startMoney = 1000 } })
+	local battle = Battle.new(withPower({ config = Config, data = Data, stage = stage, lineup = teamLineup(),
+		rules = { protectEnemyBase = true, walletStart = 2, startMoney = 1000 } }))
 	local keys = {}
 	for _, bss in ipairs(bosses) do keys[#keys + 1] = "e" .. bss.id end
 	local br = { round = 0, wait = 60, cur = nil }
@@ -2793,13 +2860,14 @@ local function startEndless()
 		end
 		return new
 	end
-	for w = 1, 20 do
+	-- v10: only the first 3 waves load before the battle (20 used to take too long and overflow the art cache)
+	for w = 1, 3 do
 		for _, k in ipairs(planWave(w)) do keys[#keys + 1] = k end
 	end
 	local stage = { name = "Endless Survival", width = 4200, baseHp = 1000000, maxEnemies = 0,
 		bg = (pool[1] and pool[1].bg) or 0, castle = "ec000", xp = 0, energy = 0, e = {} }
-	local battle = Battle.new({ config = Config, data = Data, stage = stage, lineup = lineupOf(state),
-		rules = { protectEnemyBase = true, walletStart = 2, startMoney = 1000 } })
+	local battle = Battle.new(withPower({ config = Config, data = Data, stage = stage, lineup = lineupOf(state),
+		rules = { protectEnemyBase = true, walletStart = 2, startMoney = 1000 } }))
 	local en = { wave = 0, cleared = 0, alive = {}, queue = {}, t = 0, wait = 4 * FPS, left = 0, between = true }
 	local mode = { battle = battle, stage = stage, side = "cat", title = stage.name, extraKeys = keys, quit = function() showEndless() end }
 	local banner
@@ -2817,7 +2885,7 @@ local function startEndless()
 		for w = en.wave + 1, en.wave + 3 do
 			if not plan[w] then for _, k in ipairs(planWave(w)) do ahead[#ahead + 1] = k end end
 		end
-		if #ahead > 0 then task.spawn(function() pcall(SpriteAtlas.load, ahead) end) end
+		if #ahead > 0 then SpriteAtlas.request(ahead) end
 		local hasBoss = false
 		for _, s in ipairs(plan[en.wave]) do if s.boss then hasBoss = true end end
 		setBanner("Wave " .. en.wave .. (hasBoss and "  -  BOSS WAVE!" or ""))
@@ -2917,7 +2985,7 @@ local function startDaily()
 	local d = Extras.daily(Chapters, day)
 	local rules = {}
 	for k, v in pairs(d.twist.rules) do rules[k] = v end
-	local battle = Battle.new({ config = Config, data = Data, stage = d.stage, lineup = lineupOf(state), rules = rules })
+	local battle = Battle.new(withPower({ config = Config, data = Data, stage = d.stage, lineup = lineupOf(state), rules = rules }))
 	local mode = { battle = battle, stage = d.stage, title = "Daily: " .. d.twist.name, quit = function() showDaily() end }
 	mode.onResult = function(ctx)
 		if ctx.win and state.dailyDone ~= day then
@@ -2977,7 +3045,7 @@ local function stopVersusConn()
 	if versusConn then versusConn:Disconnect(); versusConn = nil end
 end
 
-local function versusResult(again, claim)
+local function versusResult(again, claim, back)
 	return function(ctx)
 		local line = claim and claim(ctx) or nil
 		if line and line ~= "" then textLine(ctx.box, line, 0.06, 0.42, 0.88, 0.07, Color3.fromRGB(200, 255, 220)) end
@@ -2987,8 +3055,14 @@ local function versusResult(again, claim)
 		local reason = ctx.reason or (ctx.battle.timeUp and "Time up! The base with more health left wins.") or nil
 		if reason then textLine(ctx.box, reason, 0.06, 0.33, 0.88, 0.08) end
 		ctx.button("Play Again", 0.1, 0.53, 0.8, 0.18, again)
-		ctx.button("Back", 0.1, 0.75, 0.8, 0.18, function() showVersus() end)
+		ctx.button("Back", 0.1, 0.75, 0.8, 0.18, function() (back or showVersus)() end)
 	end
+end
+
+local function eloLine(given)
+	if type(given) ~= "table" or not given.eloDelta then return nil end
+	local t = Progression.rankedTier(given.elo or 0)
+	return string.format("Rating %s%d  ->  %s (%s)", (given.eloDelta >= 0) and "+" or "", given.eloDelta, UI.formatNumber(given.elo or 0), t.name)
 end
 
 -- art a mode needs besides both lineups (Roulette's whole pool of cats)
@@ -3006,26 +3080,39 @@ local function modeTitle(mm, against)
 	return name .. " - vs " .. against
 end
 
-local function startVersusAI(level)
+local function startVersusAI(level, ranked)
 	local L = VersusAI.LEVELS[level]
 	local seed = math.random(1, 2147483646)
 	-- the game mode turns both lineups into the real ones (e.g. 10 capsule rolls each)
 	-- v8: team modes use your real team; the fun modes hand out cats themselves
-	local mine = VersusModes.BY_KEY[state.vsMode] and VersusModes.BY_KEY[state.vsMode].team and teamLineup() or lineupOf(state)
-	local mm = VersusModes.build(state.vsMode, seed, mine, VersusAI.lineup(level, Data, Gacha), Data, Gacha, Config)
+	-- v10: ranked is always Classic with your active team
+	local modeKey = ranked and "classic" or state.vsMode
+	local mine = VersusModes.BY_KEY[modeKey] and VersusModes.BY_KEY[modeKey].team and teamLineup() or lineupOf(state)
+	local mm = VersusModes.build(modeKey, seed, mine, VersusAI.lineup(level, Data, Gacha), Data, Gacha, Config)
 	local function go()
 		local battle = Versus.newBattle(Battle, Config, Data, seed, mm.cat, mm.enemy, mm.rules, mm.baseHp)
 		local ai = VersusAI.new(battle, "enemy", level)
+		local onResult
+		if ranked then
+			onResult = versusResult(function() startVersusAI(Progression.rankedAILevel(profile()), true) end, function(ctx)
+				local line, given = claimReward("ranked", level, ctx.result)
+				local el = eloLine(given)
+				return el and (el .. "   " .. line:gsub("^Account: ", "")) or line
+			end, function() showRanked(state.rankedBack) end)
+		else
+			onResult = versusResult(function() startVersusAI(level) end, function(ctx) return claimReward("vsai", level, ctx.result) end)
+		end
 		startBattle(nil, nil, nil, { battle = battle, stage = battle.stage, side = "cat", ai = ai, extraKeys = modeKeys(mm),
-			title = modeTitle(mm, L.name .. " (Lv " .. level .. ")"), quit = function() showVersus() end,
-			onResult = versusResult(function() startVersusAI(level) end, function(ctx) return claimReward("vsai", level, ctx.result) end) })
+			title = ranked and ("Ranked vs " .. L.name) or modeTitle(mm, L.name .. " (Lv " .. level .. ")"),
+			quit = function() if ranked then showRanked(state.rankedBack) else showVersus() end end, onResult = onResult })
 	end
 	if mm.pulls then showPulls(mm, "cat", L.name, go, false) else go() end
 end
 
 local findOpponent
 -- an online match: the server runs the battle and both players replay it in lockstep (Versus.lua)
-local function startVersusOnline(remote, info)
+local function startVersusOnline(remote, info, opts)
+	opts = opts or {}
 	local battle = Versus.newBattle(Battle, Config, Data, info.seed, info.cat, info.enemy, info.rules, info.baseHp)
 	local side = info.you
 	local view = battle:view(side)
@@ -3066,22 +3153,26 @@ local function startVersusOnline(remote, info)
 	mode = { battle = battle, stage = battle.stage, side = side, mirror = (side == "enemy"), controller = ctl, net = net,
 		title = modeTitle(mm, tostring(info.opponent)), extraKeys = modeKeys(mm),
 		onReady = function() remote:FireServer("ready") end,
-		quit = function() remote:FireServer("leave"); stopVersusConn(); showVersus() end,
+		quit = function() remote:FireServer("leave"); stopVersusConn(); if info.ranked then showRanked(state.rankedBack) else showVersus() end end,
 		onClose = function() stopVersusConn() end }
-	local reason = nil
+	local reason, eloInfo = nil, nil
+	if info.ranked then mode.title = "Ranked vs " .. tostring(info.opponent) end
+	if info.room then mode.title = "Room " .. info.room .. ": " .. mm.name end
 	mode.onResult = function(ctx)
 		ctx.reason = reason
 		-- the server pays online rewards itself; fetch the new totals
-		versusResult(function() findOpponent() end, function(c)
+		versusResult(function() findOpponent(opts) end, function(c)
 			local before = profile().food
 			serverCall("get")
 			local gain = profile().food - before
-			return (gain > 0) and ("Account: +" .. UI.formatNumber(gain) .. " Cat Food (and XP)") or ""
-		end)(ctx)
+			local line = (gain > 0) and ("Account: +" .. UI.formatNumber(gain) .. " Cat Food (and XP)") or ""
+			local el = eloLine(eloInfo)
+			return el and (el .. "   " .. line) or line
+		end, info.ranked and function() showRanked(state.rankedBack) end or nil)(ctx)
 	end
 	stopVersusConn()
 	local revealing = mm.pulls ~= nil
-	versusConn = remote.OnClientEvent:Connect(function(kind, a, b)
+	versusConn = remote.OnClientEvent:Connect(function(kind, a, b, c)
 		if kind == "end" and revealing then
 			-- (the opponent left during the capsule reveal)
 			mode.forceResult = a
@@ -3094,6 +3185,7 @@ local function startVersusOnline(remote, info)
 				table.insert(net.inputs[f], inp)
 			end
 		elseif kind == "end" then
+			if type(c) == "table" then eloInfo = c end
 			if b and b ~= "base destroyed" and b ~= "time up" then
 				reason = "Your opponent " .. tostring(b) .. "."
 				mode.forceResult = a
@@ -3111,34 +3203,330 @@ local function startVersusOnline(remote, info)
 	end
 end
 
-findOpponent = function()
+-- opts: { ranked = true } (rated, Classic, your team) | { room = "1234" } (play a friend who types the same code)
+findOpponent = function(opts)
+	opts = type(opts) == "table" and opts or {}
 	setScreen()
-	UI.label({ Text = "Cat vs Cat - Online", Position = UDim2.new(0.02, 0, 0.02, 0), Size = UDim2.new(0.5, 0, 0.09, 0),
-		TextXAlignment = Enum.TextXAlignment.Left, Parent = root })
-	local status = UI.label({ Text = "Connecting...", Position = UDim2.new(0.15, 0, 0.35, 0), Size = UDim2.new(0.7, 0, 0.1, 0), Parent = root })
+	local back = opts.ranked and function() showRanked(state.rankedBack) end or (opts.room and function() showRoom() end) or function() showVersus() end
+	UI.label({ Text = opts.ranked and "Ranked - Online" or (opts.room and ("Private Room " .. opts.room) or "Cat vs Cat - Online"),
+		Position = UDim2.new(0.02, 0, 0.02, 0), Size = UDim2.new(0.5, 0, 0.09, 0), TextXAlignment = Enum.TextXAlignment.Left, Parent = root })
+	local status = UI.label({ Text = "Connecting...", Position = UDim2.new(0.1, 0, 0.3, 0), Size = UDim2.new(0.8, 0, 0.1, 0), TextWrapped = true, Parent = root })
+	if opts.room then
+		UI.label({ Text = "Room code: " .. opts.room, Position = UDim2.new(0.2, 0, 0.43, 0), Size = UDim2.new(0.6, 0, 0.12, 0), Name = "RoomCode",
+			TextColor3 = Color3.fromRGB(200, 90, 40), Parent = root })
+	end
 	local remote = ReplicatedStorage:FindFirstChild(Versus.REMOTE) or ReplicatedStorage:WaitForChild(Versus.REMOTE, 5)
 	UI.button({ Text = "Cancel", Position = UDim2.new(0.38, 0, 0.6, 0), Size = UDim2.new(0.24, 0, 0.1, 0), BackgroundColor3 = C.panel, Parent = root },
 		function()
 			if remote then remote:FireServer("cancel") end
 			stopVersusConn()
-			showVersus()
+			back()
 		end)
+	currentBack = function() if remote then remote:FireServer("cancel") end; stopVersusConn(); back() end
 	if not remote then
 		status.Text = "The multiplayer server is not running (see SETUP-GUIDE)."
 		return
 	end
 	stopVersusConn()
+	local vm = (opts.ranked and VersusModes.BY_KEY.classic) or VersusModes.BY_KEY[state.vsMode] or VersusModes.LIST[1]
 	versusConn = remote.OnClientEvent:Connect(function(kind, a)
 		if kind == "queued" then
-			status.Text = "Waiting for another player to pick " .. (VersusModes.BY_KEY[state.vsMode] or VersusModes.LIST[1]).name .. " and press Find Opponent..."
+			if opts.room then
+				status.Text = "Waiting for your friend... They press Private Room, type " .. opts.room .. " and press Join."
+			elseif opts.ranked then
+				status.Text = "Waiting for another ranked player in this server (" .. tostring(a or 1) .. " searching)..."
+			else
+				status.Text = "Waiting for another player to pick " .. vm.name .. " and press Find Opponent..."
+			end
 		elseif kind == "start" then
 			stopVersusConn()
-			startVersusOnline(remote, a)
+			startVersusOnline(remote, a, opts)
 		end
 	end)
-	local vm = VersusModes.BY_KEY[state.vsMode] or VersusModes.LIST[1]
 	status.Text = "Looking for an opponent (" .. vm.name .. ")..."
-	remote:FireServer("queue", lineupOf(state), vm.key)
+	remote:FireServer("queue", lineupOf(state), vm.key, { ranked = opts.ranked == true, room = opts.room })
+end
+
+-- play a friend: one makes a room, the other types its code
+showRoom = function()
+	stopVersusConn()
+	setScreen()
+	gradient(Color3.fromRGB(190, 225, 255), Color3.fromRGB(110, 160, 230))
+	header("Private Room", showVersus)
+	local vm = VersusModes.BY_KEY[state.vsMode] or VersusModes.LIST[1]
+	local make1 = UI.panel({ Position = UDim2.new(0.04, 0, 0.18, 0), Size = UDim2.new(0.44, 0, 0.6, 0), Parent = root })
+	UI.label({ Text = "Make a room", Position = UDim2.new(0.05, 0, 0.04, 0), Size = UDim2.new(0.9, 0, 0.14, 0), Parent = make1 })
+	UI.label({ Text = "You get a 4-digit code. Your friend (in this server) joins with it. Mode: " .. vm.name .. ".",
+		Position = UDim2.new(0.06, 0, 0.22, 0), Size = UDim2.new(0.88, 0, 0.3, 0), TextWrapped = true, TextScaled = true, maxText = 18, Parent = make1 })
+	UI.button({ Text = "Create Room", Position = UDim2.new(0.15, 0, 0.62, 0), Size = UDim2.new(0.7, 0, 0.24, 0), BackgroundColor3 = C.accent, Parent = make1 },
+		function() findOpponent({ room = tostring(math.random(1000, 9999)) }) end)
+	local join = UI.panel({ Position = UDim2.new(0.52, 0, 0.18, 0), Size = UDim2.new(0.44, 0, 0.6, 0), Parent = root })
+	UI.label({ Text = "Join a friend", Position = UDim2.new(0.05, 0, 0.04, 0), Size = UDim2.new(0.9, 0, 0.14, 0), Parent = join })
+	local box = make("TextBox", { Name = "RoomCode", Text = "", PlaceholderText = "Type the 4-digit code", Font = UI.Font, TextScaled = true,
+		Position = UDim2.new(0.15, 0, 0.3, 0), Size = UDim2.new(0.7, 0, 0.2, 0), BackgroundColor3 = Color3.new(1, 1, 1), ClearTextOnFocus = false,
+		TextColor3 = C.ink, Parent = join }, { UI.corner(0.25) })
+	local note = UI.label({ Text = "", Position = UDim2.new(0.06, 0, 0.52, 0), Size = UDim2.new(0.88, 0, 0.08, 0), TextColor3 = C.red, Parent = join })
+	UI.button({ Text = "Join Room", Position = UDim2.new(0.15, 0, 0.62, 0), Size = UDim2.new(0.7, 0, 0.24, 0), BackgroundColor3 = C.mint, Parent = join },
+		function()
+			local code = (box.Text or ""):gsub("%D", "")
+			if #code ~= 4 then note.Text = "The code has 4 digits"; return end
+			findOpponent({ room = code })
+		end)
+	UI.label({ Text = "Rooms use the mode picked on the Cat vs Cat screen. Team modes use each player's own team.",
+		Position = UDim2.new(0.04, 0, 0.82, 0), Size = UDim2.new(0.92, 0, 0.07, 0), TextColor3 = Color3.new(1, 1, 1), TextStrokeTransparency = 0.4, Parent = root })
+end
+
+---------------------------------------------------------------- power up (v10): base health, Cat Cannon, Worker Cat...
+local POWER_BONUS_NAMES = { base = "Base", cannon = "Cannon", charge = "Charge", income = "Rate", wallet = "Wallet",
+	recharge = "Recharge", kill = "Kill $" }
+local POWER_WHY = { xp = "Not enough XP - win battles (Study gives more)", locked = "Clear more story stages to open the next plus level",
+	max = "Already maxed", server = "Can't reach the server - try again" }
+
+local function powerLevelText(lv)
+	if lv > Progression.POWER_NORMAL then return "Lv " .. Progression.POWER_NORMAL .. "+" .. (lv - Progression.POWER_NORMAL) end
+	return "Lv " .. lv
+end
+
+showPowerUp = function(back)
+	back = back or showTitle
+	setScreen()
+	local again = function() showPowerUp(back) end
+	gradient(Color3.fromRGB(130, 100, 210), Color3.fromRGB(50, 30, 110))
+	header("Power Up", back)
+	local p = profile()
+	local tr, list = Progression.treasures(p)
+	local cap = Progression.powerCap(p)
+	walletLine(root, 0.02, 0.115, 0.96, 0.05)
+	local grid = make("Frame", { BackgroundTransparency = 1, Position = UDim2.new(0.02, 0, 0.185, 0), Size = UDim2.new(0.6, 0, 0.74, 0), Parent = root })
+	make("UIGridLayout", { CellSize = UDim2.new(0.49, 0, 0.235, 0), CellPadding = UDim2.new(0.02, 0, 0.02, 0), SortOrder = Enum.SortOrder.LayoutOrder, Parent = grid })
+	for i, u in ipairs(Progression.POWER) do
+		local lv = Progression.powerLevel(p, u.id)
+		local cost = Progression.powerCost(u.id, lv)
+		local now = Progression.powerValue(u.id, lv, tr[u.id])
+		local card = UI.panel({ LayoutOrder = i, Name = "Power_" .. u.id, Parent = grid })
+		UI.label({ Text = u.name, Position = UDim2.new(0.04, 0, 0.04, 0), Size = UDim2.new(0.64, 0, 0.27, 0), TextXAlignment = Enum.TextXAlignment.Left, Parent = card })
+		UI.label({ Text = powerLevelText(lv), Position = UDim2.new(0.68, 0, 0.04, 0), Size = UDim2.new(0.28, 0, 0.27, 0), TextXAlignment = Enum.TextXAlignment.Right,
+			TextColor3 = (lv > Progression.POWER_NORMAL) and Color3.fromRGB(150, 60, 200) or C.accentDark, Parent = card })
+		local nextText = (cost and lv < Progression.POWER_MAX) and ("  ->  " .. Progression.powerText(u.id, Progression.powerValue(u.id, lv + 1, tr[u.id]))) or ""
+		UI.label({ Text = Progression.powerText(u.id, now) .. nextText, Position = UDim2.new(0.04, 0, 0.33, 0), Size = UDim2.new(0.92, 0, 0.24, 0),
+			TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = C.muted, Name = "Value", Parent = card })
+		local can = cost ~= nil and lv < cap and p.xp >= cost
+		local text
+		if not cost then text = "MAX"
+		elseif lv >= cap then text = "Locked (clear more stages)"
+		else text = "Level up: " .. UI.formatShort(cost) .. " XP" end
+		local b = UI.button({ Text = text, Position = UDim2.new(0.04, 0, 0.6, 0), Size = UDim2.new(0.92, 0, 0.34, 0), Name = "PowerUp_" .. u.id,
+			BackgroundColor3 = can and C.mint or Color3.fromRGB(215, 215, 215), Parent = card }, function()
+				local ok, why = serverCall("powerUp", u.id)
+				if ok then
+					toast(u.name .. " " .. powerLevelText(lv + 1) .. "!", C.green)
+					again()
+				else
+					toast(POWER_WHY[why] or "Can't level up right now", C.red)
+				end
+			end)
+		tip(b, u.desc)
+	end
+	-- right: what you have now, the plus levels and treasures
+	local side = UI.panel({ Position = UDim2.new(0.64, 0, 0.185, 0), Size = UDim2.new(0.34, 0, 0.74, 0), Parent = root })
+	local pw = Progression.power(p)
+	UI.label({ Text = "Your base: " .. UI.formatNumber(pw.catBaseHp) .. " HP", Position = UDim2.new(0.05, 0, 0.02, 0), Size = UDim2.new(0.9, 0, 0.08, 0),
+		TextColor3 = Color3.fromRGB(40, 120, 50), Name = "BaseHp", Parent = side })
+	local clears = Progression.clearCount(p)
+	local capText
+	if cap >= Progression.POWER_MAX then capText = "Every plus level is open"
+	else
+		local need = (cap - Progression.POWER_NORMAL + 1) * Progression.POWER_CLEARS_PER_PLUS - clears
+		capText = "Levels open up to " .. powerLevelText(cap) .. ". Clear " .. need .. " more stage" .. ((need == 1) and "" or "s") .. " for the next"
+	end
+	UI.label({ Text = capText, Position = UDim2.new(0.05, 0, 0.11, 0), Size = UDim2.new(0.9, 0, 0.1, 0), TextWrapped = true, TextScaled = true, maxText = 15,
+		TextColor3 = C.muted, Name = "PlusLevels", Parent = side })
+	UI.label({ Text = "Treasures (grow with every stage you clear)", Position = UDim2.new(0.05, 0, 0.23, 0), Size = UDim2.new(0.9, 0, 0.06, 0), Parent = side })
+	for i, row in ipairs(list) do
+		local y = 0.3 + (i - 1) * 0.115
+		bar(side, 0.05, y, 0.9, 0.05, row.share, Color3.fromRGB(255, 200, 60), row.name .. "  " .. row.done .. " / " .. row.stages)
+		local parts = {}
+		for _, k in ipairs({ "base", "cannon", "charge", "income", "wallet", "recharge", "kill" }) do
+			if row.bonus[k] then
+				local v = math.floor(row.bonus[k] * row.share * 100 + 0.5)
+				local sign = (k == "charge" or k == "recharge") and "-" or "+"
+				parts[#parts + 1] = POWER_BONUS_NAMES[k] .. " " .. sign .. v .. "%"
+			end
+		end
+		UI.label({ Text = table.concat(parts, "  "), Position = UDim2.new(0.05, 0, y + 0.052, 0), Size = UDim2.new(0.9, 0, 0.05, 0), TextColor3 = C.muted, Parent = side })
+	end
+	UI.label({ Text = "Not used in Cat vs Cat, so it stays fair.",
+		Position = UDim2.new(0.05, 0, 0.88, 0), Size = UDim2.new(0.9, 0, 0.1, 0), TextWrapped = true, TextScaled = true, maxText = 14, TextColor3 = C.muted, Parent = side })
+end
+
+---------------------------------------------------------------- team tips (v10): the meta for a stage
+local adviceState = { mine = false }
+
+-- the cats the story lineup can use (any cat, at its session level and unlocked form) or only the ones you own
+local function adviceCandidates(mine)
+	if mine then return Advisor.ownedList(profile()) end
+	local out = {}
+	for id, cat in pairs(Data.Cats) do
+		if type(cat.f) == "table" and #cat.f > 0 then
+			out[#out + 1] = { id, UpgradeScreen.unlockedForm(state, cat, id), UpgradeScreen.levelOf(state, Config, id), 1 }
+		end
+	end
+	return out
+end
+
+showAdvice = function(ci, mi, si, back)
+	back = back or showStageSelect
+	setScreen()
+	local again = function() showAdvice(ci, mi, si, back) end
+	gradient(Color3.fromRGB(160, 215, 255), Color3.fromRGB(70, 130, 210))
+	local st = Chapters[ci].maps[mi].stages[si]
+	header("Team Tips: " .. st.name, back)
+	local th = Advisor.threats(st)
+	-- what the stage throws at you
+	local top = UI.panel({ Position = UDim2.new(0.02, 0, 0.115, 0), Size = UDim2.new(0.96, 0, 0.15, 0), Parent = root })
+	UI.label({ Text = Advisor.summary(th), Position = UDim2.new(0.02, 0, 0.06, 0), Size = UDim2.new(0.96, 0, 0.4, 0), TextXAlignment = Enum.TextXAlignment.Left,
+		Name = "Summary", Parent = top })
+	local TRAIT_COLORS = { red = Color3.fromRGB(220, 70, 60), floating = Color3.fromRGB(80, 170, 90), black = Color3.fromRGB(60, 60, 60),
+		metal = Color3.fromRGB(150, 150, 160), angel = Color3.fromRGB(230, 190, 60), alien = Color3.fromRGB(70, 140, 220),
+		zombie = Color3.fromRGB(140, 80, 160), relic = Color3.fromRGB(60, 140, 120), aku = Color3.fromRGB(120, 40, 90) }
+	for i = 1, math.min(4, #th.list) do
+		local t = th.list[i]
+		bar(top, 0.02 + (i - 1) * 0.245, 0.56, 0.23, 0.32, t.share, TRAIT_COLORS[t.trait] or Color3.fromRGB(170, 160, 150),
+			Advisor.traitName(t.trait) .. " " .. math.floor(t.share * 100 + 0.5) .. "%")
+	end
+	-- the suggested team
+	local team, slots = Advisor.suggest(adviceCandidates(adviceState.mine), th)
+	local listPanel = UI.panel({ Position = UDim2.new(0.02, 0, 0.29, 0), Size = UDim2.new(0.6, 0, 0.69, 0), Parent = root })
+	UI.label({ Text = adviceState.mine and "Best of YOUR cats for this stage" or "Best lineup for this stage (any cat)", Position = UDim2.new(0.03, 0, 0.01, 0),
+		Size = UDim2.new(0.94, 0, 0.08, 0), TextXAlignment = Enum.TextXAlignment.Left, Parent = listPanel })
+	local rows = make("Frame", { BackgroundTransparency = 1, Position = UDim2.new(0.03, 0, 0.1, 0), Size = UDim2.new(0.94, 0, 0.88, 0), Parent = listPanel })
+	make("UIGridLayout", { CellSize = UDim2.new(0.49, 0, 0.185, 0), CellPadding = UDim2.new(0.02, 0, 0.018, 0), SortOrder = Enum.SortOrder.LayoutOrder, Parent = rows })
+	for i, e in ipairs(team) do
+		local cat = Data.Cats[e[1]]
+		local cell = make("Frame", { LayoutOrder = i, BackgroundColor3 = UI.RarityColors[(cat and cat.r) or 0] or C.panel, BorderSizePixel = 0, Parent = rows }, { UI.corner(0.15) })
+		UI.label({ Text = i .. ". " .. catName(e[1], e[2]), Position = UDim2.new(0.04, 0, 0.06, 0), Size = UDim2.new(0.92, 0, 0.48, 0),
+			TextXAlignment = Enum.TextXAlignment.Left, Parent = cell })
+		UI.label({ Text = e[3], Position = UDim2.new(0.04, 0, 0.54, 0), Size = UDim2.new(0.92, 0, 0.4, 0), TextXAlignment = Enum.TextXAlignment.Left,
+			TextColor3 = C.muted, Name = "Why", Parent = cell })
+	end
+	if #team == 0 then
+		UI.label({ Text = "No cats to choose from yet - roll some capsules!", Size = UDim2.new(1, 0, 0.2, 0), Parent = rows })
+	end
+	-- right: actions
+	local side = UI.panel({ Position = UDim2.new(0.64, 0, 0.29, 0), Size = UDim2.new(0.34, 0, 0.69, 0), Parent = root })
+	local function use()
+		for i = 1, 10 do state.lineup[i] = slots[i] and { slots[i][1], slots[i][2] } or nil end
+		toast("Lineup set: " .. #slots .. " cats for " .. st.name, C.green)
+	end
+	UI.button({ Text = "Use as Lineup", Position = UDim2.new(0.06, 0, 0.03, 0), Size = UDim2.new(0.88, 0, 0.12, 0), BackgroundColor3 = C.mint, Parent = side },
+		function() use(); again() end)
+	UI.button({ Text = "Use + Fight this stage", Position = UDim2.new(0.06, 0, 0.17, 0), Size = UDim2.new(0.88, 0, 0.12, 0), BackgroundColor3 = C.accent, Parent = side },
+		function() use(); startBattle(ci, mi, si) end)
+	UI.button({ Text = adviceState.mine and "Showing: my cats" or "Showing: all cats", Position = UDim2.new(0.06, 0, 0.31, 0), Size = UDim2.new(0.88, 0, 0.1, 0),
+		BackgroundColor3 = C.panel, Name = "AdviceToggle", Parent = side }, function() adviceState.mine = not adviceState.mine; again() end)
+	if adviceState.mine and #slots > 0 then
+		UI.button({ Text = "Save as active team", Position = UDim2.new(0.06, 0, 0.43, 0), Size = UDim2.new(0.88, 0, 0.1, 0), BackgroundColor3 = C.panel, Parent = side },
+			function()
+				local p = profile()
+				if serverCall("setTeam", p.team, slots) then toast(p.teams[p.team].name .. " saved", C.green) end
+			end)
+	end
+	-- cats worth rolling for
+	local wish = Advisor.wishlist(th, Progression.ownedSet(profile()), 3)
+	UI.label({ Text = "Great here (roll for them):", Position = UDim2.new(0.06, 0, 0.545, 0), Size = UDim2.new(0.88, 0, 0.055, 0), TextXAlignment = Enum.TextXAlignment.Left, Parent = side })
+	for i, w in ipairs(wish) do
+		local y = 0.6 + (i - 1) * 0.086
+		UI.label({ Text = catName(w[1], w[2]), Position = UDim2.new(0.06, 0, y, 0), Size = UDim2.new(0.88, 0, 0.042, 0),
+			TextXAlignment = Enum.TextXAlignment.Left, Parent = side })
+		UI.label({ Text = w[3], Position = UDim2.new(0.06, 0, y + 0.042, 0), Size = UDim2.new(0.88, 0, 0.04, 0),
+			TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = C.muted, Parent = side })
+	end
+	local pw = Progression.power(profile())
+	UI.button({ Text = "Power Up (base " .. UI.formatShort(pw.catBaseHp) .. " HP)", Position = UDim2.new(0.06, 0, 0.865, 0), Size = UDim2.new(0.88, 0, 0.11, 0),
+		BackgroundColor3 = Color3.fromRGB(210, 190, 255), Parent = side }, function() showPowerUp(again) end)
+end
+
+---------------------------------------------------------------- ranked (v10)
+local function rankedColor(t) return Color3.fromRGB(t.color[1], t.color[2], t.color[3]) end
+
+showRanked = function(back)
+	back = back or showTitle
+	stopVersusConn()
+	setScreen()
+	state.rankedBack = back
+	gradient(Color3.fromRGB(255, 205, 130), Color3.fromRGB(190, 90, 60))
+	header("Ranked", back)
+	local p = profile()
+	local r = p.rank or { elo = Progression.ELO_START, w = 0, l = 0, d = 0, best = Progression.ELO_START }
+	local tier, ti, nextT = Progression.rankedTier(r.elo)
+	local me = UI.panel({ Position = UDim2.new(0.02, 0, 0.115, 0), Size = UDim2.new(0.46, 0, 0.86, 0), Parent = root })
+	UI.label({ Text = tier.name, Position = UDim2.new(0.05, 0, 0.02, 0), Size = UDim2.new(0.9, 0, 0.12, 0), TextColor3 = rankedColor(tier),
+		TextStrokeTransparency = 0, Name = "Tier", Parent = me })
+	UI.label({ Text = "Rating " .. UI.formatNumber(r.elo) .. "   (best " .. UI.formatNumber(r.best or r.elo) .. ")", Position = UDim2.new(0.05, 0, 0.15, 0),
+		Size = UDim2.new(0.9, 0, 0.065, 0), Name = "Rating", Parent = me })
+	local frac = nextT and (r.elo - tier.elo) / (nextT.elo - tier.elo) or 1
+	bar(me, 0.05, 0.23, 0.9, 0.05, frac, rankedColor(nextT or tier), nextT and (nextT.elo - r.elo .. " to " .. nextT.name) or "Top tier!")
+	UI.label({ Text = string.format("Wins %d   Losses %d   Draws %d", r.w or 0, r.l or 0, r.d or 0), Position = UDim2.new(0.05, 0, 0.3, 0),
+		Size = UDim2.new(0.9, 0, 0.055, 0), TextColor3 = C.muted, Parent = me })
+	-- the tiers
+	local ladder = make("Frame", { BackgroundTransparency = 1, Position = UDim2.new(0.05, 0, 0.38, 0), Size = UDim2.new(0.9, 0, 0.2, 0), Parent = me })
+	make("UIGridLayout", { CellSize = UDim2.new(0.235, 0, 0.45, 0), CellPadding = UDim2.new(0.02, 0, 0.08, 0), SortOrder = Enum.SortOrder.LayoutOrder, Parent = ladder })
+	for i, t in ipairs(Progression.RANKED_TIERS) do
+		local cell = UI.label({ LayoutOrder = i, Text = t.name .. "\n" .. t.elo .. "+", BackgroundTransparency = (i == ti) and 0 or 0.5,
+			BackgroundColor3 = rankedColor(t), TextScaled = true, maxText = 14, Parent = ladder })
+		if i == ti then UI.make("UIStroke", { Thickness = 3, Color = C.ink, Parent = cell }) end
+	end
+	-- play
+	local lv = Progression.rankedAILevel(p)
+	local L = VersusAI.LEVELS[lv]
+	local b1 = UI.button({ Text = "Ranked vs Computer (Lv " .. lv .. " " .. L.name .. ")", Position = UDim2.new(0.05, 0, 0.62, 0), Size = UDim2.new(0.9, 0, 0.11, 0),
+		BackgroundColor3 = C.accent, Parent = me }, function() startVersusAI(lv, true) end)
+	tip(b1, "Your team vs the computer rated nearest you (" .. Progression.AI_ELO[lv] .. ")")
+	local b2 = UI.button({ Text = "Ranked Online", Position = UDim2.new(0.05, 0, 0.75, 0), Size = UDim2.new(0.9, 0, 0.11, 0),
+		BackgroundColor3 = Color3.fromRGB(255, 170, 150), Parent = me }, function() findOpponent({ ranked = true }) end)
+	tip(b2, "Your team vs a player in this server, matched by rating")
+	UI.label({ Text = "Ranked uses Classic rules and your active team. Wins vs stronger players gain more.", Position = UDim2.new(0.05, 0, 0.88, 0),
+		Size = UDim2.new(0.9, 0, 0.09, 0), TextWrapped = true, TextScaled = true, maxText = 14, TextColor3 = C.muted, Parent = me })
+
+	-- leaderboard
+	local lb = UI.panel({ Position = UDim2.new(0.5, 0, 0.115, 0), Size = UDim2.new(0.48, 0, 0.86, 0), Parent = root })
+	UI.label({ Text = "Leaderboard", Position = UDim2.new(0.04, 0, 0.02, 0), Size = UDim2.new(0.5, 0, 0.08, 0), TextXAlignment = Enum.TextXAlignment.Left, Parent = lb })
+	state.lbTab = state.lbTab or "server"
+	local rowsFrame = make("Frame", { BackgroundTransparency = 1, Position = UDim2.new(0.04, 0, 0.12, 0), Size = UDim2.new(0.92, 0, 0.86, 0), Parent = lb })
+	local render
+	local tabs = {}
+	for i, t in ipairs({ { "server", "This server" }, { "global", "Everyone" } }) do
+		tabs[t[1]] = UI.button({ Text = t[2], Position = UDim2.new(0.52 + (i - 1) * 0.235, 0, 0.025, 0), Size = UDim2.new(0.22, 0, 0.07, 0),
+			BackgroundColor3 = (state.lbTab == t[1]) and C.accent or C.panel, Parent = lb }, function()
+				state.lbTab = t[1]
+				for k, b in pairs(tabs) do b.BackgroundColor3 = (k == t[1]) and C.accent or C.panel end
+				render()
+			end)
+	end
+	local okLb, board = serverCall("leaderboard")
+	render = function()
+		UI.clear(rowsFrame)
+		local list = {}
+		if okLb and type(board) == "table" and type(board[state.lbTab]) == "table" then
+			list = board[state.lbTab]
+		end
+		if #list == 0 then
+			-- offline / nobody yet: you and the computer ladder
+			list = { { name = (player.DisplayName or player.Name) .. " (you)", elo = r.elo, you = true } }
+			for alv, e in ipairs(Progression.AI_ELO) do list[#list + 1] = { name = "Computer Lv " .. alv .. " (" .. VersusAI.LEVELS[alv].name .. ")", elo = e } end
+			table.sort(list, function(a, b) return a.elo > b.elo end)
+		end
+		for i, e in ipairs(list) do
+			if i > 12 then break end
+			local t = Progression.rankedTier(tonumber(e.elo) or 0)
+			local row = make("Frame", { BackgroundColor3 = e.you and Color3.fromRGB(255, 240, 160) or Color3.fromRGB(245, 240, 230), BorderSizePixel = 0,
+				Position = UDim2.new(0, 0, (i - 1) / 12, 0), Size = UDim2.new(1, 0, 1 / 12 - 0.008, 0), Parent = rowsFrame }, { UI.corner(0.3) })
+			UI.label({ Text = i .. ".  " .. tostring(e.name), Position = UDim2.new(0.03, 0, 0, 0), Size = UDim2.new(0.6, 0, 1, 0), TextXAlignment = Enum.TextXAlignment.Left, Parent = row })
+			UI.label({ Text = t.name .. "  " .. UI.formatNumber(tonumber(e.elo) or 0), Position = UDim2.new(0.6, 0, 0, 0), Size = UDim2.new(0.37, 0, 1, 0),
+				TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = rankedColor(t), TextStrokeTransparency = 0.6, Parent = row })
+		end
+	end
+	render()
 end
 
 showVersus = function()
@@ -3152,6 +3540,11 @@ showVersus = function()
 		BackgroundColor3 = C.panel, Parent = root }, showTitle)
 	UI.button({ Text = "My Team", Position = UDim2.new(0.72, 0, 0.025, 0), Size = UDim2.new(0.12, 0, 0.07, 0),
 		BackgroundColor3 = C.panel, Parent = root }, function() showTeams(showVersus) end)
+	local rp = profile()
+	local rt = Progression.rankedTier((rp.rank and rp.rank.elo) or Progression.ELO_START)
+	local rb = UI.button({ Text = "Ranked (" .. rt.name .. ")", Position = UDim2.new(0.54, 0, 0.025, 0), Size = UDim2.new(0.17, 0, 0.07, 0),
+		BackgroundColor3 = Color3.fromRGB(255, 205, 130), Parent = root }, function() showRanked(showVersus) end)
+	tip(rb, "Rated matches, tiers and the leaderboard")
 
 	-- game mode picker
 	local modes = UI.panel({ Position = UDim2.new(0.02, 0, 0.13, 0), Size = UDim2.new(0.5, 0, 0.84, 0), Parent = root })
@@ -3185,9 +3578,25 @@ showVersus = function()
 
 	local online = UI.panel({ Position = UDim2.new(0.54, 0, 0.13, 0), Size = UDim2.new(0.44, 0, 0.3, 0), Parent = root })
 	UI.label({ Text = "Online (player vs player)", Position = UDim2.new(0.05, 0, 0.04, 0), Size = UDim2.new(0.9, 0, 0.22, 0), Parent = online })
-	UI.label({ Text = "Matches you with a player in this server who picked the same mode.",
+	local waiting = UI.label({ Text = "Matches you with a player in this server who picked the same mode.", Name = "QueueInfo",
 		Position = UDim2.new(0.06, 0, 0.28, 0), Size = UDim2.new(0.88, 0, 0.24, 0), TextWrapped = true, Parent = online })
-	UI.button({ Text = "Find Opponent", Position = UDim2.new(0.15, 0, 0.58, 0), Size = UDim2.new(0.7, 0, 0.32, 0), Parent = online }, findOpponent)
+	UI.button({ Text = "Find Opponent", Position = UDim2.new(0.05, 0, 0.58, 0), Size = UDim2.new(0.44, 0, 0.32, 0), Parent = online }, function() findOpponent() end)
+	local roomBtn = UI.button({ Text = "Private Room", Position = UDim2.new(0.51, 0, 0.58, 0), Size = UDim2.new(0.44, 0, 0.32, 0),
+		BackgroundColor3 = C.sky, Parent = online }, function() showRoom() end)
+	tip(roomBtn, "Play a friend: share a 4-digit code")
+	-- v10: how many players are waiting for each mode right now
+	local vremote = ReplicatedStorage:FindFirstChild(Versus.REMOTE)
+	if vremote then
+		versusConn = vremote.OnClientEvent:Connect(function(kind, counts, players)
+			if kind == "status" and waiting.Parent and type(counts) == "table" then
+				local m = VersusModes.BY_KEY[state.vsMode] or VersusModes.LIST[1]
+				local n = tonumber(counts[m.key]) or 0
+				waiting.Text = string.format("%d player%s in this server. %d waiting for %s, %d for ranked.", tonumber(players) or 1,
+					(tonumber(players) == 1) and "" or "s", n, m.name, tonumber(counts.ranked) or 0)
+			end
+		end)
+		vremote:FireServer("status")
+	end
 	local cpu = UI.panel({ Position = UDim2.new(0.54, 0, 0.46, 0), Size = UDim2.new(0.44, 0, 0.51, 0), Parent = root })
 	UI.label({ Text = "vs Computer", Position = UDim2.new(0.05, 0, 0.02, 0), Size = UDim2.new(0.9, 0, 0.12, 0), Parent = cpu })
 	for level, L in ipairs(VersusAI.LEVELS) do
@@ -3396,14 +3805,30 @@ showTeams = function(back)
 
 	-- team tabs, use / edit
 	for i = 1, Progression.TEAMS do
-		UI.button({ Text = p.teams[i].name .. ((i == p.team) and "  (active)" or ""), Position = UDim2.new(0.02 + (i - 1) * 0.135, 0, 0.17, 0),
-			Size = UDim2.new(0.13, 0, 0.07, 0), BackgroundColor3 = (i == idx) and C.accent or C.panel, Parent = root },
+		local tabBtn = UI.button({ Text = p.teams[i].name, Name = "TeamTab" .. i, Position = UDim2.new(0.02 + (i - 1) * 0.115, 0, 0.17, 0),
+			Size = UDim2.new(0.11, 0, 0.07, 0), BackgroundColor3 = (i == idx) and C.accent or C.panel, Parent = root },
 			function() teamsState.team = i; again() end)
+		if i == p.team then UI.badge(tabBtn, "ON", C.green); tip(tabBtn, "Your active team (used in Boss Rush, Raids, Ranked...)") end
 	end
 	if idx ~= p.team then
-		UI.button({ Text = "Use This Team", Position = UDim2.new(0.43, 0, 0.17, 0), Size = UDim2.new(0.1, 0, 0.07, 0),
+		UI.button({ Text = "Use This Team", Position = UDim2.new(0.365, 0, 0.17, 0), Size = UDim2.new(0.09, 0, 0.07, 0),
 			BackgroundColor3 = Color3.fromRGB(190, 255, 200), Parent = root }, function() serverCall("useTeam", idx); again() end)
 	end
+	-- v10: fill this team with your strongest cats (2 meat shields + the 8 best)
+	local metaBtn = UI.button({ Text = "Meta Team", Position = UDim2.new(0.46, 0, 0.17, 0), Size = UDim2.new(0.075, 0, 0.07, 0),
+		BackgroundColor3 = C.sky, Parent = root }, function()
+			local team, slots = Advisor.meta(Advisor.ownedList(profile()))
+			UI.confirm(root, "Fill " .. p.teams[idx].name .. " with your strongest cats? (2 meat shields + your 8 best)", "Fill Team", function()
+				if serverCall("setTeam", idx, slots) then
+					local names = {}
+					for i = 1, math.min(3, #team) do names[#names + 1] = catName(team[i][1], team[i][2]) end
+					teamsState.flash = "Meta team set: " .. table.concat(names, ", ") .. "..."
+					toast(p.teams[idx].name .. ": meta team set", C.green)
+				end
+				again()
+			end)
+		end)
+	tip(metaBtn, "Auto-build the best team from the cats you own")
 	UI.button({ Text = "Edit Team", Position = UDim2.new(0.54, 0, 0.17, 0), Size = UDim2.new(0.08, 0, 0.07, 0),
 		BackgroundColor3 = Color3.fromRGB(255, 236, 150), Parent = root }, function()
 			local st = teamView(idx)
@@ -3543,7 +3968,7 @@ end
 local function startRaid(ti)
 	local p = profile()
 	local raid = Progression.raidOf(Progression.weekNumber(os.time()))
-	local rb = Raid.new(Battle, Config, Data, Progression, Progression.teamLineup(p), raid, ti)
+	local rb = Raid.new(Battle, Config, Data, Progression, Progression.teamLineup(p), raid, ti, nil, Progression.power(p))
 	local mode = { battle = rb.battle, stage = rb.stage, side = "cat", title = rb.stage.name, extraKeys = { "e" .. raid.enemyId },
 		quit = function() showRaids() end }
 	local banner

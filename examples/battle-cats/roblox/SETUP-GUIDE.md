@@ -432,6 +432,44 @@ Version 9 doesn't add new modes. It makes everything nicer to use:
 - **Little helpers everywhere**: the "are you sure?" question before spending Cat Food or quitting, red badges on the title screen ("!" for a new Daily, "NEW" for a new raid boss, how many cats are ready to power up), pop-up messages, tooltips when you hover over buttons, buttons that light up and press in, smooth screen fades, Cat Food counting up after a reward, capsule cards that pop in one by one, cats sorted any way you like in My Cats (with "(!)" on cats that can Star Up or Ascend right now), a "My cats" filter in the Cat Guide, and countdowns to the next Daily and the next raid boss.
 - **Layout fixes**: buttons and text no longer overlap, get cut off or hide behind each other, on big screens and small ones.
 
+### Power Ups, Ranked and team tips (v10)
+
+**Power Up (title screen, and a button on Stage Select).** Like the real game, you can now make your own side stronger with XP:
+
+| Power Up | What it does | At Lv 1 | At Lv 30 |
+|---|---|---|---|
+| Cat Base | your base's health | 8,000 HP | 124,000 HP |
+| Cat Cannon Attack | Cat Cannon damage | normal | ×3.9 |
+| Cat Cannon Charge | the Cat Cannon charges faster | normal | 42% of the time |
+| Worker Cat Rate | money comes in faster | normal | +73% |
+| Worker Cat Wallet | your wallet holds more | normal | +73% |
+| Research | cats recharge faster | normal | 29% faster |
+| Accounting | more money for defeating enemies | normal | +145% |
+| Study | more XP from every battle | normal | +87% |
+
+- Levels 1 to 10 are open from the start. The **plus levels** (10+1 up to 10+20) open as you clear story stages: one for every 3 stages you've cleared.
+- **Treasures**: every story stage you clear adds part of its chapter's treasure. Clearing all of Empire of Cats gives your base +50% health, the cannon +50% damage and money +15%. Stories of Legend, Uncanny Legends, Zero Legends and PAC-MAN have their own treasures. With everything maxed, your base has over 180,000 HP.
+- Power Ups count in Story, Roguelike, Endless, Boss Rush, the Daily Challenge and Raids. **Cat vs Cat is never boosted**, so it stays fair.
+- If you lose a story stage, the result window tells you what the next Cat Base level would give and has **Power Up** and **Team Tips** buttons.
+
+**Team Tips.** Every stage on Stage Select has a **Tips** button. It shows what the stage throws at you (for example "Mostly Red (62%), Black (21%). Boss: ...") and the best 10 cats for it: two cheap "meat shields" first, then cats that are strong against those enemies, then your strongest attackers, each with a reason. Switch between **all cats** (the story lineup can use any cat) and **my cats**. Press **Use as Lineup**, **Use + Fight this stage** or **Save as active team**. It also names three cats you don't own yet that would be great there. In **My Cats & Teams**, **Meta Team** fills a team with your strongest cats in one tap.
+
+**Ranked (title screen, or the Ranked button on Cat vs Cat).** Everyone starts with a rating of 1,000. Ranked matches use Classic rules and your active team. Beating a stronger player gains more and losing to a weaker one costs more. Ratings go up through seven tiers: Kitten, Alley Cat, House Cat, Lion Cat, Titan Cat, Dragon Cat and Legend Cat.
+
+- **Ranked vs Computer** picks the computer level whose rating is closest to yours (Lv 1 = 800 up to Lv 5 = 1,550), so you can climb even when nobody else is in the server.
+- **Ranked Online** matches you with the player in the server whose rating is closest. Leaving a ranked match counts as a loss.
+- The **leaderboard** has two tabs: **This server**, and **Everyone** (every player of your game, saved with DataStores, so it works in a published game).
+
+**More multiplayer.**
+
+- **Private Room** (Cat vs Cat): press **Create Room** to get a 4-digit code and tell a friend in the same server. They press **Private Room**, type the code and press **Join Room**. You play the mode you picked. Private rooms don't pay Cat Food, so they can't be farmed.
+- The Cat vs Cat screen shows how many players are in the server and how many are waiting for each mode and for ranked.
+
+**Bug fixes.**
+
+- **Art in every mode**: enemies that arrived before their pictures had loaded (most often in Endless) used to stay plain shapes for the rest of the battle. Now they switch to their real animated art as soon as it arrives. Endless loads the next waves in the background. Art in use is never thrown out of memory, and if the art takes longer than the loading screen allows, the castles, icons and buttons still appear when it arrives.
+- A new test (`tests/test_mode_sweep.py`) plays every mode with the real art (5 story chapters, Roguelike, all 8 Cat vs Cat modes including Gacha Battle and Roulette, Sandbox, Boss Rush, Endless, Daily and Raids) and checks that every unit gets its art, nothing errors, and every result window has a way back.
+
 ---
 
 ## 12. Change settings (optional)

@@ -90,10 +90,14 @@ function Battle.new(opts)
 	  freeMoney     wallets stay full                 instantRecharge  no recharge time
 	  godBases      bases take no damage
 	  protectEnemyBase  only the enemy base takes no damage (Boss Rush: the bosses are the goal)
+	  power         the player's Power Ups and Treasures (Progression.power): only the "cat" side gets them
+	                { income, wallet, cannon (damage), charge (time), recharge, kill (money) } multipliers
 	]]
 	self.rules = opts.rules or {}
 	local rules = self.rules
+	self.power = type(rules.power) == "table" and rules.power or {}
 	self.cannonFrames = math.max(1, math.floor(cfg.CANNON_CHARGE_FRAMES * (rules.cannonCharge or 1)))
+	self.catCannonFrames = math.max(1, math.floor(self.cannonFrames * (self.power.charge or 1)))
 
 	self.enemyBase = { x = cfg.BASE_MARGIN, hp = stage.baseHp, maxHp = stage.baseHp }
 	self.catBase = { x = stage.width - cfg.BASE_MARGIN, hp = opts.catBaseHp or cfg.CAT_BASE_HP, maxHp = opts.catBaseHp or cfg.CAT_BASE_HP }
@@ -106,7 +110,7 @@ function Battle.new(opts)
 	self.cannon = 0
 
 	-- Lineup slots: { catId, formIndex, level }
-	self.slots = Battle.buildSlots(self, opts.lineup)
+	self.slots = Battle.buildSlots(self, opts.lineup, self.power.recharge)
 	-- Cat vs Cat: the enemy side is another player with cats
 	if opts.enemyLineup then
 		self.versus = true
@@ -134,7 +138,7 @@ function Battle.new(opts)
 	return self
 end
 
-function Battle.buildSlots(self, lineup)
+function Battle.buildSlots(self, lineup, powerRecharge)
 	local cfg, slots = self.cfg, {}
 	for _, entry in ipairs(lineup or {}) do
 		local cat = self.data.Cats[entry[1]]
@@ -145,6 +149,7 @@ function Battle.buildSlots(self, lineup)
 			local recharge = math.max(cfg.RECHARGE_MIN, f[8] - cfg.RECHARGE_REDUCTION)
 			local rm = self.rules and self.rules.recharge
 			if rm then recharge = math.max(1, math.floor(recharge * rm)) end
+			if powerRecharge then recharge = math.max(1, math.floor(recharge * powerRecharge)) end
 			slots[#slots + 1] = {
 				catId = entry[1], form = formIndex, level = level,
 				name = cat.n[formIndex] or cat.n[1] or ("Cat " .. entry[1]),
@@ -368,12 +373,19 @@ function Battle:upgradeWallet(side)
 end
 
 function Battle:walletMax(side)
-	return self.cfg.WALLET.maxMoney[own(self, side).walletLevel]
+	local m = self.cfg.WALLET.maxMoney[own(self, side).walletLevel]
+	if side ~= "enemy" and self.power.wallet then m = math.floor(m * self.power.wallet) end
+	return m
+end
+
+-- frames the Cat Cannon needs to charge for this side
+function Battle:cannonFramesFor(side)
+	return (side == "enemy") and self.cannonFrames or self.catCannonFrames
 end
 
 function Battle:cannonReady(side)
 	local o = own(self, side)
-	return o ~= nil and o.cannon >= self.cannonFrames
+	return o ~= nil and o.cannon >= self:cannonFramesFor(side)
 end
 
 function Battle:fireCannon(side)
@@ -389,7 +401,7 @@ function Battle:fireCannon(side)
 				u.barrier = 0
 				self:emit("proc", u, "BREAK")
 			end
-			self:damage(u, self.cfg.CANNON_DAMAGE, true)
+			self:damage(u, math.floor(self.cfg.CANNON_DAMAGE * ((side == "cat" and self.power.cannon) or 1)), true)
 		end
 	end
 	self:emit("cannon", reach, side)
@@ -491,7 +503,7 @@ function Battle:damage(u, amount, forceKb, src)
 		u.state = "move"
 		self:knockback(u, "hb")
 		if u.side == "enemy" and u.money then
-			local gain = u.money * self.cfg.KILL_MONEY_SCALE
+			local gain = u.money * self.cfg.KILL_MONEY_SCALE * (self.power.kill or 1)
 			if src and src.ab.bounty then gain = gain * 2 end
 			self.money = math.min(self.money + math.floor(gain), self:walletMax())
 		elseif u.side == "cat" and u.money and self.foe then
@@ -844,9 +856,9 @@ function Battle:step()
 	local rules = self.rules
 	local income = rules.income or 1
 	local cf = self.cannonFrames
-	self.money = math.min(self.money + cfg.WALLET.perFrame[self.walletLevel] * income, self:walletMax())
+	self.money = math.min(self.money + cfg.WALLET.perFrame[self.walletLevel] * income * (self.power.income or 1), self:walletMax())
 	if rules.freeMoney then self.money = self:walletMax() end
-	if self.cannon < cf then self.cannon = self.cannon + 1 end
+	if self.cannon < self.catCannonFrames then self.cannon = self.cannon + 1 end
 	for _, s in ipairs(self.slots) do
 		if s.cooldown > 0 then s.cooldown = rules.instantRecharge and 0 or (s.cooldown - 1) end
 	end

@@ -98,6 +98,7 @@ Progression.REWARDS = {
 	login = {},                       -- see LOGIN
 	rogue = { cooldown = 120, food = 400, xp = 8000 },
 	raid = { cooldown = 60 },
+	ranked = { cooldown = 25 },       -- ranked vs AI (v10): by AI level, see rewardFor; online ranked is paid by the server
 }
 
 ---------------------------------------------------------------- raids
@@ -168,7 +169,7 @@ function Progression.new()
 	local p = { v = Progression.VERSION, food = S.food, tickets = S.tickets, xp = S.xp, cats = {}, fruit = {},
 		pity = { u = 0 }, teams = newTeams(), team = 1, claims = {}, daily = -1,
 		raid = { best = {}, done = {} }, stats = { pulls = 0, wins = 0, raids = 0 },
-		clears = {}, login = { day = -1, streak = 0 }, settings = {} }
+		clears = {}, login = { day = -1, streak = 0 }, settings = {}, power = {} }
 	for _, id in ipairs(S.cats) do
 		local cat = Data.Cats[id]
 		if cat then
@@ -224,6 +225,20 @@ function Progression.migrate(p)
 	p.login.day = math.floor(tonumber(p.login.day) or -1)
 	p.login.streak = math.max(0, math.min(math.floor(tonumber(p.login.streak) or 0), #Progression.LOGIN))
 	p.settings = type(p.settings) == "table" and p.settings or {}
+	p.power = type(p.power) == "table" and p.power or {}
+	for k, v in pairs(p.power) do
+		if not Progression.POWER_BY_ID[k] then p.power[k] = nil
+		else p.power[k] = math.max(1, math.min(math.floor(tonumber(v) or 1), Progression.POWER_MAX)) end
+	end
+	p.rank = type(p.rank) == "table" and p.rank or nil
+	if p.rank then
+		p.rank.elo = math.max(0, math.floor(tonumber(p.rank.elo) or Progression.ELO_START))
+		p.rank.w = math.max(0, math.floor(tonumber(p.rank.w) or 0))
+		p.rank.l = math.max(0, math.floor(tonumber(p.rank.l) or 0))
+		p.rank.d = math.max(0, math.floor(tonumber(p.rank.d) or 0))
+		p.rank.best = math.max(p.rank.elo, math.floor(tonumber(p.rank.best) or 0))
+	end
+	p.friends = type(p.friends) == "table" and p.friends or {}
 	return p
 end
 
@@ -692,6 +707,11 @@ function Progression.rewardFor(p, kind, a, b, c, d)
 	elseif kind == "rogue" then
 		local R = Progression.REWARDS.rogue
 		return { food = R.food, xp = R.xp }
+	elseif kind == "ranked" then
+		local lv = math.max(1, math.min(#Progression.AI_ELO, math.floor(tonumber(a) or 1)))
+		if b == "win" then return { food = 80 * lv, xp = 2500 * lv } end
+		if b == "draw" then return { food = 40 * lv, xp = 1200 * lv } end
+		return { food = 20 * lv, xp = 600 * lv }
 	elseif kind == "raid" then
 		local tier = Progression.RAID_TIERS[math.floor(tonumber(a) or 0)]
 		if not tier then return nil, "tier" end
@@ -744,10 +764,223 @@ function Progression.claim(p, kind, now, day, rng, a, b, c, d)
 		p.raid.best[k] = math.max(p.raid.best[k] or 0, math.min(dmg, Progression.RAID_TIERS[math.floor(tonumber(a))].hp))
 		p.stats.raids = (p.stats.raids or 0) + 1
 	end
-	if (kind == "vsai" and b == "win") or (kind == "bossrush" and c == true) then p.stats.wins = (p.stats.wins or 0) + 1 end
+	if ((kind == "vsai" or kind == "ranked") and b == "win") or (kind == "bossrush" and c == true) then p.stats.wins = (p.stats.wins or 0) + 1 end
+	local eloDelta, elo
+	if kind == "ranked" then
+		local lv = math.max(1, math.min(#Progression.AI_ELO, math.floor(tonumber(a) or 1)))
+		local res = (b == "win" or b == "draw") and b or "lose"
+		eloDelta, elo = Progression.rankedApply(p, Progression.AI_ELO[lv], res, Progression.ELO_K_AI)
+	end
+	if reward.xp and kind ~= "login" and kind ~= "daily" then
+		reward.xp = math.floor(reward.xp * Progression.power(p).xp)
+	end
 	local given = Progression.grant(p, reward, rng)
 	if firstClear then given.first = true end
+	if eloDelta then given.eloDelta, given.elo = eloDelta, elo end
 	return given
+end
+
+
+
+---------------------------------------------------------------- ranked (v10)
+-- An ELO rating for Cat vs Cat. Online ranked matches (the server) move it by the real opponent's
+-- rating; "Ranked vs AI" uses the computer's rating for its level, so servers with nobody else
+-- still have a ladder to climb.
+Progression.ELO_START = 1000
+Progression.ELO_K = 32             -- online
+Progression.ELO_K_AI = 20          -- vs the computer
+Progression.AI_ELO = { 800, 950, 1100, 1300, 1550 }
+Progression.RANKED_TIERS = {
+	{ name = "Kitten", elo = 0, color = { 200, 200, 200 } },
+	{ name = "Alley Cat", elo = 1050, color = { 205, 160, 110 } },
+	{ name = "House Cat", elo = 1150, color = { 190, 210, 230 } },
+	{ name = "Lion Cat", elo = 1275, color = { 255, 210, 90 } },
+	{ name = "Titan Cat", elo = 1425, color = { 120, 220, 230 } },
+	{ name = "Dragon Cat", elo = 1600, color = { 255, 120, 110 } },
+	{ name = "Legend Cat", elo = 1800, color = { 210, 140, 255 } },
+}
+
+function Progression.rankState(p)
+	if type(p.rank) ~= "table" then
+		p.rank = { elo = Progression.ELO_START, w = 0, l = 0, d = 0, best = Progression.ELO_START }
+	end
+	return p.rank
+end
+
+-- tier, index, next tier (or nil)
+function Progression.rankedTier(elo)
+	local T, idx = Progression.RANKED_TIERS, 1
+	for i, t in ipairs(T) do if elo >= t.elo then idx = i end end
+	return T[idx], idx, T[idx + 1]
+end
+
+-- rating change for `result` ("win" | "draw" | "lose") between ratings `my` and `opp`
+function Progression.eloDelta(my, opp, result, k)
+	local expected = 1 / (1 + 10 ^ ((opp - my) / 400))
+	local score = (result == "win") and 1 or ((result == "draw") and 0.5 or 0)
+	local d = (k or Progression.ELO_K) * (score - expected)
+	return (d >= 0) and math.floor(d + 0.5) or -math.floor(-d + 0.5)
+end
+
+-- apply a ranked result; returns delta, new rating
+function Progression.rankedApply(p, oppElo, result, k)
+	local r = Progression.rankState(p)
+	local d = Progression.eloDelta(r.elo, oppElo, result, k)
+	-- a win always gains at least 1, a loss always costs at least 1
+	if result == "win" then d = math.max(1, d) elseif result == "lose" then d = math.min(-1, d) end
+	r.elo = math.max(0, r.elo + d)
+	r.best = math.max(r.best or 0, r.elo)
+	if result == "win" then r.w = (r.w or 0) + 1 elseif result == "lose" then r.l = (r.l or 0) + 1 else r.d = (r.d or 0) + 1 end
+	return d, r.elo
+end
+
+-- the computer level whose rating is nearest yours (the ranked vs AI opponent)
+function Progression.rankedAILevel(p)
+	local elo = Progression.rankState(p).elo
+	local best, bestGap = 1, math.huge
+	for lv, e in ipairs(Progression.AI_ELO) do
+		local gap = math.abs(e - elo)
+		if gap <= bestGap then best, bestGap = lv, gap end
+	end
+	return best
+end
+
+---------------------------------------------------------------- Power Ups and Treasures (v10)
+-- Like the original's "Power Up" screen: spend XP on your base, Cat Cannon, Worker Cat and research.
+-- Levels 1-10 are always open; the "plus" levels (11-30) open as you clear story stages.
+-- Treasures: every story stage you clear adds a share of its chapter's treasure bonus.
+-- per level: how much each level adds (from Lv 1)
+Progression.POWER = {
+	{ id = "base", name = "Cat Base", desc = "Your base's health", cost = 1500, per = 4000, icon = "B" },
+	{ id = "cannon", name = "Cat Cannon Attack", desc = "Cat Cannon damage", cost = 1200, per = 0.1, icon = "C" },
+	{ id = "charge", name = "Cat Cannon Charge", desc = "Cat Cannon charges faster", cost = 1200, per = -0.02, icon = "T" },
+	{ id = "income", name = "Worker Cat Rate", desc = "Money comes in faster", cost = 1000, per = 0.025, icon = "W" },
+	{ id = "wallet", name = "Worker Cat Wallet", desc = "Your wallet holds more", cost = 1000, per = 0.025, icon = "$" },
+	{ id = "recharge", name = "Research", desc = "Cats recharge faster", cost = 1000, per = -0.01, icon = "R" },
+	{ id = "kill", name = "Accounting", desc = "More money for defeating enemies", cost = 800, per = 0.05, icon = "A" },
+	{ id = "study", name = "Study", desc = "More XP from battles", cost = 800, per = 0.03, icon = "S" },
+}
+Progression.POWER_BY_ID = {}
+for _, u in ipairs(Progression.POWER) do Progression.POWER_BY_ID[u.id] = u end
+Progression.POWER_NORMAL = 10        -- levels 1-10
+Progression.POWER_MAX = 30           -- + 20 plus levels
+Progression.POWER_CLEARS_PER_PLUS = 3   -- story stages cleared (first time) per plus level unlocked
+
+-- the bonus for clearing a whole chapter (shares for part of one)
+Progression.TREASURES = {
+	EoC = { name = "Empire of Cats", base = 0.50, cannon = 0.50, income = 0.15 },
+	RN = { name = "Stories of Legend", charge = 0.20, kill = 0.50, wallet = 0.10 },
+	RNA = { name = "Uncanny Legends", base = 0.25, recharge = 0.10 },
+	RND = { name = "Zero Legends", base = 0.25, cannon = 0.50 },
+	PAC = { name = "PAC-MAN Collab", income = 0.10, wallet = 0.10 },
+}
+
+function Progression.powerLevel(p, id)
+	return (p.power and p.power[id]) or 1
+end
+
+-- story stages cleared at least once (all chapters / one chapter key)
+function Progression.clearCount(p, chapterKey)
+	local n = 0
+	for k in pairs(p.clears or {}) do
+		if not chapterKey or k:sub(1, #chapterKey + 1) == chapterKey .. ":" then n = n + 1 end
+	end
+	return n
+end
+
+-- the highest level Power Ups can reach right now
+function Progression.powerCap(p)
+	local plus = math.floor(Progression.clearCount(p) / Progression.POWER_CLEARS_PER_PLUS)
+	return math.min(Progression.POWER_MAX, Progression.POWER_NORMAL + plus)
+end
+
+-- XP to go from `level` to level + 1 (nil at the top)
+function Progression.powerCost(id, level)
+	local u = Progression.POWER_BY_ID[id]
+	if not u or level >= Progression.POWER_MAX then return nil end
+	if level < Progression.POWER_NORMAL then return u.cost * level end
+	return u.cost * 2 * level
+end
+
+-- cleared / total stages per chapter, and the treasure bonus totals { base = 0.12, ... }
+function Progression.treasures(p)
+	local total, list = {}, {}
+	for ci, ch in ipairs((Data and Data.Chapters) or {}) do
+		local t = Progression.TREASURES[ch.key or ""]
+		if t then
+			local stages = 0
+			for _, map in ipairs(ch.maps) do stages = stages + #map.stages end
+			local done = Progression.clearCount(p, ch.key)
+			local share = stages > 0 and math.min(1, done / stages) or 0
+			local row = { key = ch.key, name = t.name, done = done, stages = stages, share = share, bonus = {} }
+			for k, v in pairs(t) do
+				if k ~= "name" then
+					row.bonus[k] = v
+					total[k] = (total[k] or 0) + v * share
+				end
+			end
+			list[#list + 1] = row
+		end
+	end
+	return total, list
+end
+
+-- the value a Power Up gives at `level` (with the treasure bonus `tb`, e.g. treasures().base)
+function Progression.powerValue(id, level, tb)
+	local u = Progression.POWER_BY_ID[id]
+	tb = tb or 0
+	if id == "base" then return math.floor((Config.CAT_BASE_HP + u.per * (level - 1)) * (1 + tb)) end
+	local m = 1 + u.per * (level - 1)
+	if u.per < 0 then return math.max(0.3, m * (1 - tb)) end
+	return m * (1 + tb)
+end
+
+-- what a battle gets from the player's Power Ups and Treasures:
+-- catBaseHp, rules.power for Battle.new, and the XP multiplier from Study
+function Progression.power(p)
+	local tr = Progression.treasures(p)
+	local function v(id) return Progression.powerValue(id, Progression.powerLevel(p, id), tr[id]) end
+	return {
+		catBaseHp = v("base"),
+		rules = { income = v("income"), wallet = v("wallet"), cannon = v("cannon"), charge = v("charge"),
+			recharge = v("recharge"), kill = v("kill") },
+		xp = v("study"),
+	}
+end
+
+-- text for a Power Up value ("44,000 HP", "+25%", "-10%")
+function Progression.powerText(id, value)
+	if id == "base" then
+		local s = tostring(math.floor(value))
+		local out = s:reverse():gsub("(%d%d%d)", "%1,"):reverse()
+		return (out:gsub("^,", "")) .. " HP"
+	end
+	local pct = math.floor((value - 1) * 100 + 0.5)
+	return (pct >= 0 and "+" or "") .. pct .. "%"
+end
+
+function Progression.powerUp(p, id)
+	local u = Progression.POWER_BY_ID[id]
+	if not u then return false, "power" end
+	local lv = Progression.powerLevel(p, id)
+	if lv >= Progression.powerCap(p) then return false, lv >= Progression.POWER_MAX and "max" or "locked" end
+	local cost = Progression.powerCost(id, lv)
+	if not cost then return false, "max" end
+	if p.xp < cost then return false, "xp" end
+	p.xp = p.xp - cost
+	p.power[id] = lv + 1
+	return true, lv + 1
+end
+
+-- how many Power Ups could be bought right now (a badge on the menu button)
+function Progression.powerReady(p)
+	local n, cap = 0, Progression.powerCap(p)
+	for _, u in ipairs(Progression.POWER) do
+		local lv = Progression.powerLevel(p, u.id)
+		local c = Progression.powerCost(u.id, lv)
+		if lv < cap and c and p.xp >= c then n = n + 1 end
+	end
+	return n
 end
 
 ---------------------------------------------------------------- client <-> server actions
@@ -787,6 +1020,8 @@ function Progression.act(p, action, now, rng, a, b, c, d)
 			end
 		end
 		return true, p.settings
+	elseif action == "powerUp" then
+		return Progression.powerUp(p, tostring(a))
 	elseif action == "claim" then
 		local res, why = Progression.claim(p, a, now, day, rng, b, c, d)
 		return res ~= nil, res or why

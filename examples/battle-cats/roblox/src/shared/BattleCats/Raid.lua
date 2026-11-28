@@ -31,13 +31,15 @@ function Raid.stage(raid, tier)
 		bg = raid.bg or 0, castle = "ec000", xp = 0, energy = 0, e = {} }
 end
 
-function Raid.new(Battle, Config, Data, Progression, lineup, raid, tierIndex, random)
+-- power: Progression.power(profile) (v10: Power Ups count in raids too; the base never has less than BASE_HP)
+function Raid.new(Battle, Config, Data, Progression, lineup, raid, tierIndex, random, power)
 	if type(raid) == "number" then raid = Progression.RAIDS[raid] end
 	local tier = Progression.RAID_TIERS[tierIndex]
 	local stage = Raid.stage(raid, tier)
 	local battle = Battle.new({ config = Config, data = Data, stage = stage, lineup = lineup, random = random,
-		rules = { protectEnemyBase = true, walletStart = 4, startMoney = 3000, income = 2 } })
-	battle.catBase.hp, battle.catBase.maxHp = Raid.BASE_HP, Raid.BASE_HP
+		rules = { protectEnemyBase = true, walletStart = 4, startMoney = 3000, income = 2, power = power and power.rules or nil } })
+	local hp = math.max(Raid.BASE_HP, power and power.catBaseHp or 0)
+	battle.catBase.hp, battle.catBase.maxHp = hp, hp
 	return {
 		battle = battle, raid = raid, tier = tier, tierIndex = tierIndex, stage = stage, cfg = Config, P = Progression,
 		mag = Raid.attackMag(Data, raid, tier),

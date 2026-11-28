@@ -26,12 +26,17 @@ local Anim = require(script.Parent.Anim)
 
 local SpriteAtlas = {}
 
-local MAX_CACHED = 160   -- a battle uses ~90 entries (units, icons, castles, effects, interface)
+SpriteAtlas.MAX_CACHED = 160   -- a battle uses ~90 entries (units, icons, castles, effects, interface)
 local BATCH = 6
 
 local cache = {}       -- key -> entry
 local order = {}       -- LRU of keys
 local missing = {}     -- key -> true (server has no art for it)
+local failedAt = {}    -- key -> os.clock() of a failed decode (out of image memory): retried after a while
+local pending = {}     -- key -> true while a background request is running
+-- v10: art that is on screen is never thrown out of the cache (that left blank units):
+local held = {}        -- key -> how many units on the field use it (Sprites.create / Sprites.release)
+local pinned = {}      -- key -> true: the current battle's own art (castles, icons, interface)
 local assetsTable = nil
 
 SpriteAtlas.status = "unknown"   -- "ok" | "no-server" | "no-editable" | error text
@@ -46,13 +51,53 @@ local function touch(key)
 		if k == key then table.remove(order, i); break end
 	end
 	order[#order + 1] = key
-	while #order > MAX_CACHED do
-		local old = table.remove(order, 1)
-		local e = cache[old]
-		cache[old] = nil
-		if e and e.editable then pcall(function() e.editable:Destroy() end) end
-		if e and e.flipEditable then pcall(function() e.flipEditable:Destroy() end) end
+	SpriteAtlas.trim(SpriteAtlas.MAX_CACHED)
+end
+
+local function evict(i)
+	local old = table.remove(order, i)
+	local e = cache[old]
+	cache[old] = nil
+	if e and e.editable then pcall(function() e.editable:Destroy() end) end
+	if e and e.flipEditable then pcall(function() e.flipEditable:Destroy() end) end
+end
+
+-- drop the oldest entries until at most `limit` are cached, skipping art that is in use
+function SpriteAtlas.trim(limit)
+	local i = 1
+	-- (the newest 24 are never dropped: a unit waiting for its art must get to see it)
+	while #order > limit and i <= #order - 24 do
+		local k = order[i]
+		if (held[k] or 0) > 0 or pinned[k] then i = i + 1 else evict(i) end
 	end
+end
+
+function SpriteAtlas.hold(key) if key then held[key] = (held[key] or 0) + 1 end end
+function SpriteAtlas.release(key)
+	if key and held[key] then held[key] = held[key] - 1; if held[key] <= 0 then held[key] = nil end end
+end
+function SpriteAtlas.pin(keys) for _, k in ipairs(keys or {}) do pinned[k] = true end end
+-- a new battle / screen: nothing on screen any more
+function SpriteAtlas.newScene() held, pinned = {}, {} end
+function SpriteAtlas.isMissing(key) return missing[key] == true end
+function SpriteAtlas.forget(key)   -- (tests) as if this art had never been loaded
+	for i, k in ipairs(order) do if k == key then evict(i); break end end
+	missing[key], failedAt[key] = nil, nil
+end
+
+-- start loading art in the background (no waiting); a unit drawn as a placeholder picks it up when it arrives
+function SpriteAtlas.request(keys)
+	if type(keys) == "string" then keys = { keys } end
+	local need = {}
+	for _, k in ipairs(keys) do
+		if not cache[k] and not missing[k] and not pending[k] then need[#need + 1] = k end
+	end
+	if #need == 0 then return end
+	for _, k in ipairs(need) do pending[k] = true end
+	task.spawn(function()
+		pcall(SpriteAtlas.load, need)
+		for _, k in ipairs(need) do pending[k] = nil end
+	end)
 end
 
 -- base85 alphabet: ASCII 33..126 without  "  \  ]  (first 85 of them)
@@ -276,8 +321,9 @@ end
 -- Fetch + decode the given keys (yields). progress(done, total) is optional.
 function SpriteAtlas.load(keys, progress)
 	local need = {}
+	local now = os.clock()
 	for _, key in ipairs(keys) do
-		if not cache[key] and not missing[key] then need[#need + 1] = key end
+		if not cache[key] and not missing[key] and not (failedAt[key] and now - failedAt[key] < 8) then need[#need + 1] = key end
 	end
 	local total, done = #need, 0
 	if progress then progress(0, total) end
@@ -310,9 +356,17 @@ function SpriteAtlas.load(keys, progress)
 					touch(key)
 				else
 					-- skeletal models keep a mirrored copy of the sheet for flipped parts when it fits
-					local okPaint, img, content, w, h = pcall(function()
-						return paint(entry.d, entry.model and SpriteAtlas.mirrorFor(entry) or nil)
-					end)
+					local function tryPaint()
+						return pcall(function()
+							return paint(entry.d, entry.model and SpriteAtlas.mirrorFor(entry) or nil)
+						end)
+					end
+					local okPaint, img, content, w, h = tryPaint()
+					if not okPaint and #order > 20 then
+						-- probably out of image memory: free art nobody is looking at, then try once more
+						SpriteAtlas.trim(math.floor(#order / 2))
+						okPaint, img, content, w, h = tryPaint()
+					end
 					if okPaint then
 						local e = { meta = entry.m, content = content, editable = img, w = w, h = h }
 						if entry.model then
@@ -329,9 +383,10 @@ function SpriteAtlas.load(keys, progress)
 						SpriteAtlas.status = "ok"
 						touch(key)
 					else
-						-- EditableImage disabled (published game without the setting) or out of memory
+						-- EditableImage disabled (published game without the setting) or out of memory:
+						-- try again later instead of giving up on this art for good
 						SpriteAtlas.status = "no-editable: " .. tostring(img)
-						missing[key] = true
+						if #order > 20 then failedAt[key] = os.clock() else missing[key] = true end
 					end
 				end
 			end

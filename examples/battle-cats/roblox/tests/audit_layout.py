@@ -338,6 +338,14 @@ SCREENS = [
     ("Raids", 'one("RAIDS")'),
     ("Raids: battle", 'one("RAIDS"); one("Normal"); frames(200)'),
     ("Raids: result", 'one("RAIDS"); one("Normal"); frames(60); finish("lose")'),
+    ("Power Up", 'one("POWER UP")'),
+    ("Team Tips", 'one("PLAY"); one("Tips")'),
+    ("Team Tips: my cats", 'one("PLAY"); one("Tips"); one("Showing: all cats")'),
+    ("Ranked", 'one("RANKED")'),
+    ("Ranked: result", 'one("RANKED"); one("Ranked vs Computer"); frames(60); finish("win")'),
+    ("Private Room", 'one("CAT VS CAT"); one("Private Room")'),
+    ("Private Room: waiting", 'one("CAT VS CAT"); one("Private Room"); one("Create Room"); frames(2)'),
+    ("Story: defeat tips", 'one("PLAY"); row("Stage 1"); frames(60); finish("lose")'),
 ]
 
 

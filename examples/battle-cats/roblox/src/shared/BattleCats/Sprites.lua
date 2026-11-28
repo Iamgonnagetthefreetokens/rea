@@ -80,20 +80,36 @@ function Sprites.create(unit, parent, Config, view)
 		Name = "Unit" .. unit.id, BackgroundTransparency = 1,
 		Size = UDim2.new(view.sx(Q), 0, view.sy(Q), 0), Parent = parent,
 	})
-	local entry = SpriteAtlas.get(Sprites.key(unit))
-	local v = { root = container, unit = unit, flash = 0, anim = nil, t = 0, lastFrame = nil, sdir = screenDir(unit, view) }
+	local key = Sprites.key(unit)
+	local entry = SpriteAtlas.get(key)
+	local v = { root = container, unit = unit, flash = 0, anim = nil, t = 0, lastFrame = nil, sdir = screenDir(unit, view), key = key }
 	if entry and entry.model then
-		v.rig = Anim.newRig(container, entry, Config.UNIT_SCALE or 1)
-		-- the art faces the way its own side walks (cats left, enemies right); flip it when this
-		-- unit walks the other way on screen (Cat vs Cat)
-		local native = unit.catId and -1 or 1
-		v.rig.hflip = v.sdir ~= native
-		v.entry = entry
+		Sprites.attach(v, entry, Config)
 	else
 		v.body = placeholder(unit, container, Config, view)
 		v.baseColor = v.body.BackgroundColor3
+		-- v10: the art wasn't ready yet: fetch it now; Sprites.update swaps it in when it arrives
+		SpriteAtlas.request(key)
 	end
 	return v
+end
+
+-- put the real, animated art on a unit (replacing its placeholder)
+function Sprites.attach(v, entry, Config)
+	if v.body then v.body:Destroy(); v.body = nil end
+	v.rig = Anim.newRig(v.root, entry, Config.UNIT_SCALE or 1)
+	-- the art faces the way its own side walks (cats left, enemies right); flip it when this
+	-- unit walks the other way on screen (Cat vs Cat)
+	local native = v.unit.catId and -1 or 1
+	v.rig.hflip = v.sdir ~= native
+	v.entry = entry
+	v.root.Visible = true
+	SpriteAtlas.hold(v.key)
+end
+
+-- the unit left the field: its art may be dropped from the cache again
+function Sprites.release(v)
+	if v and v.rig and not v.released then v.released = true; SpriteAtlas.release(v.key) end
 end
 
 local function tintFor(v, u)
@@ -134,6 +150,11 @@ function Sprites.update(v, u, frame, Config)
 	elseif st == "warp" then fade = 1
 	elseif st == "revive" then fade = 0.5 end
 
+	-- a placeholder checks twice a second whether its real art has arrived
+	if v.body and frame % 15 == 0 then
+		local entry = SpriteAtlas.get(v.key)
+		if entry and entry.model then Sprites.attach(v, entry, Config) end
+	end
 	local color = tintFor(v, u)
 	if v.rig then
 		if st == "attack" then

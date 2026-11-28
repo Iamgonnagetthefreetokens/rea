@@ -17,6 +17,8 @@ existing save is never overwritten.
     "setTeam", index, slots, name  |  "useTeam", index
     "claim", kind, ...                       rewards (Progression.rewardFor)
     "community"                              claim the shared raid reward once the pool is beaten
+    "powerUp", id                            (v10) Power Ups: base health, Cat Cannon, Worker Cat... (XP)
+    "leaderboard"                            (v10) ranked ratings: { server = {...}, global = {...} }
 
 Other server scripts: require(this).teamLineup(player), .award(player, reward)
 ]]
@@ -41,7 +43,7 @@ local AUTOSAVE = 180
 local MAX_CALLS_PER_SECOND = 12
 
 -- the DataStore (nil when it isn't available, e.g. Studio without API access)
-local store, globalStore
+local store, globalStore, rankStore
 do
 	local ok, DSS = pcall(function() return game:GetService("DataStoreService") end)
 	if ok and DSS then
@@ -49,6 +51,8 @@ do
 			store = DSS:GetDataStore("BattleCatsProfiles_v1")
 			globalStore = DSS:GetDataStore("BattleCatsRaids_v1")
 		end)
+		-- v10: every player's ranked rating, sorted (the global leaderboard)
+		pcall(function() rankStore = DSS:GetOrderedDataStore("BattleCatsRanked_v1") end)
 	end
 end
 
@@ -154,6 +158,57 @@ end
 
 Profiles.community = communityNow
 
+---------------------------------------------------------------- ranked (v10)
+local function pushRank(player, p)
+	if not rankStore or not p.rank then return end
+	local elo = math.floor(p.rank.elo)
+	task.spawn(function() pcall(function() rankStore:SetAsync("u" .. tostring(player.UserId), elo) end) end)
+end
+
+-- an online ranked result (VersusServer): returns rating change, new rating
+function Profiles.rankedResult(player, oppElo, result)
+	local e = entryOf(player)
+	local d, elo = Progression.rankedApply(e.profile, oppElo, result, Progression.ELO_K)
+	e.dirty = true
+	pushRank(player, e.profile)
+	return d, elo
+end
+
+function Profiles.elo(player)
+	local p = Profiles.get(player)
+	return (p.rank and p.rank.elo) or Progression.ELO_START
+end
+
+local names = {}       -- userId -> display name (global board)
+local globalBoard = { at = -1e9, list = {} }
+local function leaderboard()
+	local server = {}
+	for player, e in pairs(cache) do
+		if e.profile and e.profile.rank and player.Parent then
+			server[#server + 1] = { name = player.DisplayName or player.Name, elo = e.profile.rank.elo, id = player.UserId }
+		end
+	end
+	table.sort(server, function(a, b) return a.elo > b.elo end)
+	if rankStore and os.clock() - globalBoard.at > 60 then
+		globalBoard.at = os.clock()
+		pcall(function()
+			local page = rankStore:GetSortedAsync(false, 20):GetCurrentPage()
+			local list = {}
+			for _, item in ipairs(page) do
+				local id = tonumber(tostring(item.key):sub(2))
+				if id and not names[id] then
+					local ok, n = pcall(function() return Players:GetNameFromUserIdAsync(id) end)
+					names[id] = ok and n or ("Player " .. id)
+				end
+				list[#list + 1] = { name = names[id] or "?", elo = item.value, id = id }
+			end
+			globalBoard.list = list
+		end)
+	end
+	return { server = server, global = globalBoard.list }
+end
+Profiles.leaderboard = leaderboard
+
 ---------------------------------------------------------------- remote
 local remote = ReplicatedStorage:FindFirstChild(Progression.REMOTE)
 if not remote then
@@ -187,10 +242,14 @@ local function handle(player, action, a, b, c, d)
 		e.dirty = true
 		return { ok = true, result = Progression.grant(p, Progression.COMMUNITY_REWARD), profile = p, community = info }
 	end
+	if action == "leaderboard" then
+		return { ok = true, result = leaderboard(), profile = p }
+	end
 	if type(action) ~= "string" then return { ok = false, result = "action" } end
 	local ok, result = Progression.act(p, action, os.time(), math.random, a, b, c, d)
 	if ok then
 		e.dirty = true
+		if action == "claim" and a == "ranked" then pushRank(player, p) end
 		if action == "claim" and a == "raid" then
 			local tier = Progression.RAID_TIERS[math.floor(tonumber(b) or 0)]
 			if tier then addCommunity(math.max(0, math.min(tier.hp, math.floor(tonumber(c) or 0)))) end

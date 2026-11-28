@@ -154,6 +154,16 @@ Python needs `pycryptodome pillow numpy lupa zstandard imagequant`.
 - **Progression**: stage-scaled story rewards, first-clear bonus (×3 food, a Rare Ticket per finished map), a 7-day login streak, `clears` / `login` / `settings` in the profile, `canImprove` / `readyCount` for "ready" badges, and a raid rotation shifted to start at the easiest boss (`RAID_OFFSET`).
 - **`tests/audit_layout.py`**: drives the real client through ~40 screens in the mock and reports overlapping, clipped, off-screen and too-small items (`--size 854x480` for phones, `--strict`, `--only`, `--dump`).
 
+## Power Ups, ranked, team advice and more multiplayer (v10)
+
+- **Power Ups** (`Progression.POWER`, `powerUp`, `power(p)`): 8 XP upgrades in the original's style: Cat Base, Cat Cannon Attack and Charge, Worker Cat Rate and Wallet, Research, Accounting, Study. Lv 1-10 are always open, and plus levels unlock at 1 per 3 story clears (up to Lv 30). **Treasures** (`Progression.TREASURES`, `treasures(p)`) scale with each chapter's cleared share. `Progression.power(p)` returns `catBaseHp`, `rules.power` and the Study XP multiplier.
+- **`Battle.new` `rules.power`**: `income`, `wallet`, `cannon`, `charge`, `recharge` and `kill` multipliers for the `"cat"` side only. Applied to Story, Roguelike, Endless, Boss Rush, Daily and Raids (`Raid.new(..., power)`), never to Cat vs Cat.
+- **`Advisor.lua`** (new, pure Lua): `threats(stage)` gives enemy traits weighted by strength, plus bosses. `suggest(owned, threats)` builds 2 meat shields, then counters and DPS, with a reason for each cat. `meta(owned)` builds an all-round team, `wishlist(...)` lists unowned cats that fit, and `summary(...)` returns text. In the client it backs the Team Tips screen (any cat or owned cats only), Meta Team, and the defeat-screen hint.
+- **Ranked** (`Progression.rankState`, `eloDelta`, `rankedApply`, `rankedAILevel`, `RANKED_TIERS`, `AI_ELO`): ELO starts at 1000 with K = 32 online and K = 20 against the AI. The `ranked` claim kind is ranked vs AI. The server updates both ratings in online ranked matches (`Profiles.rankedResult`) and keeps an OrderedDataStore `BattleCatsRanked_v1` for the global board. The `leaderboard` remote action returns `{ server, global }`.
+- **VersusServer**: `queue` takes `{ ranked, room }`. Ranked matches are Classic, matched on the nearest rating, and leaving counts as a loss. Private rooms take a 4-digit code and use the creator's mode; they pay no rewards. `status` replies with the waiting counts per mode. `end` now carries `{ eloDelta, elo }`.
+- **Art loading fixes**: `Sprites.create` requests missing art, and `Sprites.update` swaps a placeholder for its rig once the art arrives. `SpriteAtlas` adds `request` (background load), `hold` / `release` (units on the field are never evicted), `pin` / `newScene` (the battle's own art is never evicted), `trim` (the newest 24 entries are protected), and a retry after a failed decode instead of a permanent miss. Endless preloads 3 waves (it used to preload 20). A late art load still builds the background, castles, icons and HUD.
+- **UI**: the title screen has 14 modes in 5 columns (POWER UP and RANKED are new). New screens are Power Up, Team Tips, Ranked (tiers plus leaderboard) and Private Room. There is a Power Up button on Stage Select, per-stage **Tips** buttons, defeat tips, a Ranked button and queue info in Cat vs Cat, and Meta Team in My Cats & Teams.
+
 ## Tests
 
 ```bash
@@ -174,13 +184,17 @@ python tests/test_client.py                 # real client vs. a mocked Roblox AP
                                             # the real VersusServer, Gacha Battle reveal, Roulette, an online Gacha
                                             # Battle, the sandbox panel, a Boss Rush, the Cat Guide, an Endless run and the
                                             # Daily Challenge; v8: account rewards, an 11-roll, team edit / star / upgrade,
-                                            # a Normal raid, the Mythic lock; Lua sprite decoder vs Python
+                                            # a Normal raid, the Mythic lock; v10: a Power Up (and the bigger base in battle),
+                                            # Team Tips, defeat tips, ranked vs AI, the leaderboard, online ranked and a
+                                            # private room vs a second player, queue info, Meta Team; Lua sprite decoder vs Python
                                             # (TC_WATCHDOG=<seconds> prints a traceback if it ever hangs)
 python tests/test_progression.py            # v8 rules: gacha rates / pity / copies, stars, ascension, bonds, ranks,
                                             # rewards and caps, raid battles, a save surviving a JSON (DataStore-style) round trip
 python tests/test_client.py --no-editable   # same with EditableImage disabled -> placeholder fallback
 python tests/test_assets.py                 # every form of every cat has its model and deploy icon in SpriteData
 python tests/audit_layout.py                # v9 layout audit of every screen (also --size 854x480)
+python tests/test_mode_sweep.py             # v10: every mode with the real art + a bot: no placeholder units (also with a
+                                            # 30-entry art cache and late-arriving art), no warnings, a result window
 ```
 
 ## Layout
@@ -201,6 +215,7 @@ roblox/
     UpgradeRules.lua                  level / evolve rules (shared with the server)
     Progression.lua                   v8 account: gacha, stars, ascension, teams, bonds, ranks, rewards, raids
     Raid.lua                          v8 raid battles (weekly boss, tiers, enrage, medals)
+    Advisor.lua                       v10 team advice (stage threats, suggested / meta teams, wishlist)
     SpriteAtlas.lua                   fetch / decode / EditableImage cache, frame selection
     Sprites.lua                       unit visuals (atlas -> uploaded image -> placeholder)
     UI.lua, Assets.lua                GUI helpers, optional uploaded-image ids
@@ -208,7 +223,7 @@ roblox/
   src/server/                         -> ServerScriptService
     SpriteServer.server.lua           serves atlases on demand
     VersusServer.server.lua           Cat vs Cat matchmaking + authoritative battles (team modes use saved teams)
-    BattleCatsProfiles.lua            v8 profile service (DataStore saves, rewards, gacha on the server)
+    BattleCatsProfiles.lua            v8 profile service (DataStore saves, rewards, gacha on the server; v10 ranked + leaderboard)
     ProfileServer.server.lua          starts the profile service
     SpriteData/                       embedded atlases (generated)
   src/client/BattleCatsClient.client.lua     -> StarterPlayerScripts (all screens)
@@ -221,11 +236,12 @@ roblox/
   docs/v7-preview.jpg                 Endless, Daily Challenge, Cat Guide
   docs/v8-preview.jpg                 Gacha, My Cats & Teams, Raids
   docs/v9-preview.jpg                 v9 title screen, My Profile, Settings, My Cats & Teams
+  docs/v10-preview.jpg                v10 Power Up, Team Tips, Ranked, the new title screen
 ```
 
 ## Simplifications vs. the original
 
-- Not modelled: treasures, combos, talents, metal killer, multi-range LD (only the first range), wave block, and the cat-side zombie behaviour.
+- Not modelled: combos, talents, metal killer, multi-range LD (only the first range), wave block, and the cat-side zombie behaviour.
 - Only the v8 account (cats, teams, Cat Food, raids) is saved. The free-pick lineup, its levels and the roguelike run reset each session.
 - Cat vs Cat uses one fixed battlefield; online matches pair players in the same server.
 

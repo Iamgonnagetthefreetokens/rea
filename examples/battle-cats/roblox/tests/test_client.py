@@ -231,6 +231,10 @@ def main() -> int:
     for i = 1, 6000 do frames(1, 1/30); if #M.buttons(gui, "Retry") > 0 then break end end
     local defeat = #M.findAll(gui, function(c) return c.ClassName == "TextLabel" and c.Text == "DEFEAT..." end) > 0
     say("idle on Uncanny Legends -> defeat screen: " .. tostring(defeat))
+    -- v10: a defeat points the way forward
+    M.defeatTips = #M.buttons(gui, "Team Tips") > 0 and #M.buttons(gui, "Power Up") > 0
+      and #M.findAll(gui, function(c) return c.Name == "DefeatTip" and c.Text ~= "" end) > 0
+    say("defeat tips: " .. tostring(M.defeatTips))
     one("Retry"); frames(30); one("Pause"); one("Quit"); one("Back")
 
     -- ROGUELIKE: start a run, fight the first wave, buy a Gacha Ball and roll the capsule machine
@@ -287,6 +291,7 @@ def main() -> int:
     local Players = M.service("Players")
     local p2 = M.newInstance("Player"); p2.Name = "Rival"; p2.Parent = Players
     rawget(p2, "__props").DisplayName = "Rival"
+    rawget(p2, "__props").UserId = 2002
     rawset(p2, "__inbox", {})
     local remote = M.service("ReplicatedStorage"):FindFirstChild("BattleCatsVersus")
     remote.OnServerEvent:Fire(p2, "queue", { { 0, 1, 10 }, { 1, 1, 10 }, { 2, 1, 10 } })
@@ -526,6 +531,99 @@ def main() -> int:
     say("locked raid tier: " .. tostring(rs and rs.Text))
     M.raidLock = rs ~= nil and rs.Text:find("needs") ~= nil
     one("Back")
+
+    collectgarbage("collect")
+    -- (v10) POWER UP: Cat Base Lv 2 (the server checks it); the next story battle has the bigger base
+    local Prog = require(RS.BattleCats.Progression)
+    local function named(n) return M.findAll(gui, function(c) return c.Name == n end)[1] end
+    one("POWER UP"); frames(2)
+    local hp0, lvB0, xpB0 = Prog.power(prof()).catBaseHp, Prog.powerLevel(prof(), "base"), prof().xp
+    M.click(named("PowerUp_base")); M.runTasks(0); frames(2)
+    local hp1 = Prog.power(prof()).catBaseHp
+    local baseText = tostring((named("BaseHp") or {}).Text)
+    say("power up: Cat Base Lv " .. lvB0 .. " -> " .. Prog.powerLevel(prof(), "base") .. ", base " .. hp0 .. " -> " .. hp1 .. " HP, XP " .. xpB0 .. " -> " .. prof().xp .. ", label '" .. baseText .. "'")
+    one("Back"); frames(1)
+    one("PLAY"); one("Empire of Cats"); frames(2)
+    M.click(M.buttons(gui, "Base ")[1]); M.runTasks(0); frames(5)
+    local bmax = M.lastBattle and M.lastBattle.catBase.maxHp
+    say("story battle base: " .. tostring(bmax) .. " HP")
+    M.power10 = hp1 == hp0 + 4000 and prof().xp < xpB0 and bmax == hp1 and baseText:find("HP") ~= nil
+    one("Pause"); one("Quit"); frames(2)
+
+    -- TEAM TIPS for a stage: the best lineup (any cat), then the best of your own cats saved as your team
+    one("Tips"); frames(2)
+    local summary = tostring((named("Summary") or {}).Text)
+    local whys = #M.findAll(gui, function(c) return c.Name == "Why" end)
+    one("Use as Lineup"); frames(1)
+    one("Showing: all cats"); frames(2)
+    local mineWhys = #M.findAll(gui, function(c) return c.Name == "Why" end)
+    one("Save as active team"); M.runTasks(0)
+    local saved = #prof().teams[prof().team].slots
+    say("team tips: '" .. summary .. "', " .. whys .. " cats (any) / " .. mineWhys .. " (mine), saved team of " .. saved)
+    M.tips10 = summary:find("Mostly") ~= nil and whys == 10 and mineWhys >= 9 and saved == mineWhys
+    one("Back"); frames(1); one("Back"); frames(1)
+
+    -- RANKED vs the computer: a rating, a result line, the leaderboard
+    one("RANKED"); frames(2)
+    local tierText = tostring((named("Tier") or {}).Text)
+    one("Ranked vs Computer"); M.runTasks(0)
+    got, n = play(30 * 60 * 6, { "Play Again" })
+    if not got then forceEnd("win"); got, n = play(300, { "Play Again" }) end
+    local rk = prof().rank
+    local ratingLine = hasText("Rating ")
+    say("ranked vs computer: tier '" .. tierText .. "', ended=" .. tostring(got) .. ", rating " .. tostring(rk and rk.elo) ..
+      " (W" .. tostring(rk and rk.w) .. " L" .. tostring(rk and rk.l) .. " D" .. tostring(rk and rk.d) .. "), result line " .. tostring(ratingLine))
+    M.rankedAI = got == "Play Again" and rk ~= nil and (rk.w + rk.l + (rk.d or 0)) == 1 and ratingLine
+    one("Back"); frames(2)
+    local lpName = lp.DisplayName or lp.Name
+    M.leaderboard = hasText(lpName) and hasText("Rating ")
+    say("leaderboard shows you: " .. tostring(M.leaderboard))
+
+    -- RANKED online vs a second player (who gives up): both ratings move
+    local vremote = RS:FindFirstChild("BattleCatsVersus")
+    rawset(p2, "__inbox", {})
+    vremote.OnServerEvent:Fire(p2, "queue", { { 0, 1, 10 } }, "classic", { ranked = true })
+    one("Ranked Online"); M.runTasks(0); M.runTasks(0)
+    local rstart
+    for _, m in ipairs(rawget(p2, "__inbox")) do if m[1] == "start" then rstart = m[2] end end
+    vremote.OnServerEvent:Fire(p2, "ready")
+    for i = 1, 60 do M.RunService.Heartbeat:Fire(1/30); frames(1, 1/30) end
+    local wBefore = prof().rank.w
+    vremote.OnServerEvent:Fire(p2, "leave")
+    for i = 1, 600 do frames(1, 1/30); if #M.buttons(gui, "Play Again") > 0 then break end end
+    local p2rank = Profiles.get(p2).rank
+    say("ranked online: started " .. tostring(rstart ~= nil) .. " (ranked " .. tostring(rstart and rstart.ranked) .. "), you W " .. wBefore .. " -> " .. prof().rank.w ..
+      ", rival L " .. tostring(p2rank and p2rank.l) .. ", rating line " .. tostring(hasText("Rating ")))
+    M.rankedOnline = rstart ~= nil and rstart.ranked == true and prof().rank.w == wBefore + 1 and p2rank ~= nil and p2rank.l == 1 and hasText("Rating ")
+    one("Back"); frames(2); one("Back"); frames(1)
+
+    -- CAT VS CAT: live queue counts, and a PRIVATE ROOM with a friend who has the code
+    one("CAT VS CAT"); frames(3)
+    local qi = tostring((named("QueueInfo") or {}).Text)
+    M.status10 = qi:find("in this server") ~= nil
+    rawset(p2, "__inbox", {})
+    vremote.OnServerEvent:Fire(p2, "queue", { { 0, 1, 10 } }, "classic", { room = "4321" })
+    one("Private Room"); frames(1)
+    named("RoomCode").Text = "4321"
+    one("Join Room"); M.runTasks(0); M.runTasks(0)
+    local roomStart
+    for _, m in ipairs(rawget(p2, "__inbox")) do if m[1] == "start" then roomStart = m[2] end end
+    vremote.OnServerEvent:Fire(p2, "ready")
+    for i = 1, 30 do M.RunService.Heartbeat:Fire(1/30); frames(1, 1/30) end
+    vremote.OnServerEvent:Fire(p2, "leave")
+    for i = 1, 600 do frames(1, 1/30); if #M.buttons(gui, "Play Again") > 0 then break end end
+    say("queue info: '" .. qi .. "'; private room: started " .. tostring(roomStart ~= nil) .. " (room " .. tostring(roomStart and roomStart.room) .. "), result shown " .. tostring(#M.buttons(gui, "Play Again") > 0))
+    M.room10 = roomStart ~= nil and roomStart.room == "4321" and #M.buttons(gui, "Play Again") > 0
+    one("Back"); frames(2); one("Back"); frames(1)
+
+    -- META TEAM: fill a team with your strongest cats
+    one("MY CATS & TEAMS"); frames(2)
+    one("Meta Team"); M.runTasks(0); frames(2)
+    local metaN = #prof().teams[prof().team].slots
+    local owned = 0; for _ in pairs(prof().cats) do owned = owned + 1 end
+    say("meta team: " .. metaN .. " cats (owned " .. owned .. "), note shown " .. tostring(hasText("Meta team set")))
+    M.meta10 = metaN == math.min(10, owned) and hasText("Meta team set")
+    one("Back"); frames(1)
     BattleMod.new = origNew
     say("instances created " .. M.instances .. ", alive " .. M.alive)
     local SA = require(M.service("ReplicatedStorage").BattleCats.SpriteAtlas)
@@ -547,7 +645,12 @@ def main() -> int:
                        ("guide", "the Cat Guide did not work"), ("endless", "Endless Survival did not work"),
                        ("daily", "the Daily Challenge did not work"), ("rewards", "the modes did not pay account rewards"),
                        ("gacha8", "the account gacha did not work"), ("teams8", "My Cats & Teams did not work"),
-                       ("raid8", "the raid did not work"), ("raidLock", "locked raid tiers did not explain themselves")):
+                       ("raid8", "the raid did not work"), ("raidLock", "locked raid tiers did not explain themselves"),
+                       ("defeatTips", "a story defeat did not offer Power Up / Team Tips"),
+                       ("power10", "Power Up did not raise the base's health in battle"), ("tips10", "Team Tips did not work"),
+                       ("rankedAI", "ranked vs the computer did not work"), ("leaderboard", "the leaderboard did not show the player"),
+                       ("rankedOnline", "online ranked did not work"), ("status10", "the Cat vs Cat queue info did not show"),
+                       ("room10", "the private room did not work"), ("meta10", "Meta Team did not work")):
         if not M[flag]:
             print("FAIL:", what)
             return 1

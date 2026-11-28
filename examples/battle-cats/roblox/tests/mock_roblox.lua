@@ -230,6 +230,11 @@ local RunService = service("RunService")
 rawget(RunService, "__props").RenderStepped = signal()
 rawget(RunService, "__props").Heartbeat = signal()
 rawget(Players, "__props").PlayerRemoving = signal()
+rawget(Players, "__props").GetPlayers = function(self)
+	local t = {}
+	for _, c in ipairs(rawget(self, "__children")) do if rawget(c, "__props").ClassName == "Player" then t[#t + 1] = c end end
+	return t
+end
 rawget(RunService, "__props").BindToRenderStep = function() end
 -- tweens finish at once (layout tests only care about where things end up)
 TweenInfo = { new = function(...) return { ... } end }
