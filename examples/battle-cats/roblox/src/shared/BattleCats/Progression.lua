@@ -80,13 +80,22 @@ Progression.BONDS = {
 }
 
 -- rewards for finishing things (the server checks cooldowns / caps)
+Progression.FIRST_CLEAR = 3
+-- daily login (v9): day 1..7 of a streak, then it starts over; missing a day resets it
+Progression.LOGIN = {
+	{ food = 100 }, { food = 150 }, { food = 200, fruit = 1 }, { food = 250 }, { food = 300, tickets = 1 },
+	{ food = 400 }, { food = 600, tickets = 2, fruit = 2 },
+}
 Progression.REWARDS = {
-	story = { cooldown = 20, food = 80, xp = 3000 },
+	-- story (v9): scales with the stage's own XP (food = 40 + xp/100, account XP = xp/2, both capped);
+	-- the first clear of a stage pays FIRST_CLEAR times the food, and finishing a map's last stage a Rare Ticket
+	story = { cooldown = 20, food = 80, xp = 3000, minFood = 50, maxFood = 300, minXp = 1000, maxXp = 12000 },
 	vsai = { cooldown = 30 },        -- by AI level, see rewardFor
 	versus = { win = { food = 400, xp = 10000 }, draw = { food = 200, xp = 5000 }, lose = { food = 120, xp = 3000 } },
 	bossrush = { cooldown = 60 },
 	endless = { cooldown = 60 },
 	daily = { food = 500, tickets = 1, fruit = 1 },
+	login = {},                       -- see LOGIN
 	rogue = { cooldown = 120, food = 400, xp = 8000 },
 	raid = { cooldown = 60 },
 }
@@ -125,9 +134,11 @@ function Progression.weekNumber(t)
 	return math.floor(((t or os.time()) / 86400 + 3) / 7)    -- weeks start on Monday
 end
 
+Progression.RAID_OFFSET = 1
 function Progression.raidOf(week)
 	local list = Progression.RAIDS
-	return list[(week % #list) + 1]
+	-- v9: shifted so the rotation restarts at the gentlest boss (Teacher Bun Bun) in late November 2026
+	return list[((week + Progression.RAID_OFFSET) % #list) + 1]
 end
 
 ---------------------------------------------------------------- helpers
@@ -156,7 +167,8 @@ function Progression.new()
 	local S = Progression.START
 	local p = { v = Progression.VERSION, food = S.food, tickets = S.tickets, xp = S.xp, cats = {}, fruit = {},
 		pity = { u = 0 }, teams = newTeams(), team = 1, claims = {}, daily = -1,
-		raid = { best = {}, done = {} }, stats = { pulls = 0, wins = 0, raids = 0 } }
+		raid = { best = {}, done = {} }, stats = { pulls = 0, wins = 0, raids = 0 },
+		clears = {}, login = { day = -1, streak = 0 }, settings = {} }
 	for _, id in ipairs(S.cats) do
 		local cat = Data.Cats[id]
 		if cat then
@@ -207,6 +219,11 @@ function Progression.migrate(p)
 	p.raid.best = type(p.raid.best) == "table" and p.raid.best or {}
 	p.raid.done = type(p.raid.done) == "table" and p.raid.done or {}
 	p.stats = type(p.stats) == "table" and p.stats or { pulls = 0, wins = 0, raids = 0 }
+	p.clears = type(p.clears) == "table" and p.clears or {}
+	p.login = type(p.login) == "table" and p.login or { day = -1, streak = 0 }
+	p.login.day = math.floor(tonumber(p.login.day) or -1)
+	p.login.streak = math.max(0, math.min(math.floor(tonumber(p.login.streak) or 0), #Progression.LOGIN))
+	p.settings = type(p.settings) == "table" and p.settings or {}
 	return p
 end
 
@@ -308,6 +325,23 @@ function Progression.ascendStatus(p, id)
 	if p.xp < nextA.xp then return nextA, "xp" end
 	if p.food < nextA.food then return nextA, "food" end
 	return nextA, "ok"
+end
+
+-- can this cat get a star / an ascension right now? (for the "!" markers)
+function Progression.canImprove(p, id)
+	local c = Progression.entry(p, id)
+	if not c then return false end
+	local cost = Progression.starCost(c)
+	if cost and c.cp >= cost then return true, "star" end
+	local _, why = Progression.ascendStatus(p, id)
+	if why == "ok" then return true, "ascend" end
+	return false
+end
+
+function Progression.readyCount(p)
+	local n = 0
+	for k in pairs(p.cats) do if Progression.canImprove(p, tonumber(k)) then n = n + 1 end end
+	return n
 end
 
 function Progression.ascend(p, id)
@@ -599,10 +633,43 @@ end
 -- the reward for `kind` (args from the client, all checked) or nil, reason
 -- story: win | vsai: level, result | bossrush: tier, cleared, total, win | endless: waves | daily: day
 -- rogue: win | raid: tierIndex, damage, week
+function Progression.stageKey(ci, mi, si)
+	local ch = Data and Data.Chapters and Data.Chapters[math.floor(tonumber(ci) or 0)]
+	local map = ch and ch.maps[math.floor(tonumber(mi) or 0)]
+	local st = map and map.stages[math.floor(tonumber(si) or 0)]
+	if not st then return nil end
+	return (ch.key or tostring(ci)) .. ":" .. math.floor(mi) .. ":" .. math.floor(si), st, map
+end
+
+function Progression.cleared(p, ci, mi, si)
+	local k = Progression.stageKey(ci, mi, si)
+	return k ~= nil and p.clears[k] ~= nil
+end
+
+-- the story reward for a stage (nil stage = the old flat reward); first = first clear
+function Progression.storyReward(ci, mi, si, first)
+	local R = Progression.REWARDS.story
+	local _, st, map = Progression.stageKey(ci, mi, si)
+	if not st then return { food = R.food, xp = R.xp } end
+	local sxp = tonumber(st.xp) or 0
+	local r = { food = math.max(R.minFood, math.min(R.maxFood, 40 + math.floor(sxp / 100))),
+		xp = math.max(R.minXp, math.min(R.maxXp, math.floor(sxp / 2))) }
+	if first then
+		r.food = r.food * Progression.FIRST_CLEAR
+		if math.floor(si) == #map.stages then r.tickets = 1 end
+	end
+	return r
+end
+
+-- the login reward for streak day n (1..7)
+function Progression.loginReward(n)
+	return Progression.LOGIN[math.max(1, math.min(#Progression.LOGIN, n))]
+end
+
 function Progression.rewardFor(p, kind, a, b, c, d)
 	if kind == "story" then
-		local R = Progression.REWARDS.story
-		return { food = R.food, xp = R.xp }
+		local k = Progression.stageKey(a, b, c)
+		return Progression.storyReward(a, b, c, k ~= nil and p.clears[k] == nil)
 	elseif kind == "vsai" then
 		local lv = math.max(1, math.min(5, math.floor(tonumber(a) or 1)))
 		if b == "win" then return { food = 60 * lv, xp = 2000 * lv } end
@@ -643,6 +710,13 @@ function Progression.claim(p, kind, now, day, rng, a, b, c, d)
 	if kind == "daily" then
 		if p.daily == day then return nil, "claimed" end
 		p.daily = day
+	elseif kind == "login" then
+		if p.login.day == day then return nil, "claimed" end
+		local streak = (p.login.day == day - 1) and (p.login.streak % #Progression.LOGIN) + 1 or 1
+		p.login.day, p.login.streak = day, streak
+		local res = Progression.grant(p, Progression.loginReward(streak), rng)
+		res.streak = streak
+		return res
 	else
 		local last = tonumber(p.claims[kind]) or 0
 		if R.cooldown and now - last < R.cooldown then return nil, "cooldown" end
@@ -656,6 +730,12 @@ function Progression.claim(p, kind, now, day, rng, a, b, c, d)
 	local reward, why = Progression.rewardFor(p, kind, a, b, c, d)
 	if not reward then return nil, why end
 	p.claims[kind] = now
+	local firstClear = false
+	if kind == "story" then
+		local k = Progression.stageKey(a, b, c)
+		if k and not p.clears[k] then p.clears[k] = 1; firstClear = true end
+		p.stats.clears = (p.stats.clears or 0) + 1
+	end
 	if kind == "raid" then
 		local week = Progression.weekNumber(now)
 		local raid = Progression.raidOf(week)
@@ -665,7 +745,9 @@ function Progression.claim(p, kind, now, day, rng, a, b, c, d)
 		p.stats.raids = (p.stats.raids or 0) + 1
 	end
 	if (kind == "vsai" and b == "win") or (kind == "bossrush" and c == true) then p.stats.wins = (p.stats.wins or 0) + 1 end
-	return Progression.grant(p, reward, rng)
+	local given = Progression.grant(p, reward, rng)
+	if firstClear then given.first = true end
+	return given
 end
 
 ---------------------------------------------------------------- client <-> server actions
@@ -693,6 +775,18 @@ function Progression.act(p, action, now, rng, a, b, c, d)
 		if not p.teams[idx] then return false end
 		p.team = idx
 		return true, idx
+	elseif action == "settings" then
+		-- small saved preferences (battle speed, last tab...): plain keys, short values only
+		if type(a) ~= "table" then return false, "settings" end
+		local n = 0
+		for k, v in pairs(a) do
+			n = n + 1
+			if n > 24 then break end
+			if type(k) == "string" and #k <= 24 and (type(v) == "number" or type(v) == "boolean" or (type(v) == "string" and #v <= 40)) then
+				p.settings[k] = v
+			end
+		end
+		return true, p.settings
 	elseif action == "claim" then
 		local res, why = Progression.claim(p, a, now, day, rng, b, c, d)
 		return res ~= nil, res or why

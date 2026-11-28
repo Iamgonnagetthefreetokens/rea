@@ -146,6 +146,14 @@ Python needs `pycryptodome pillow numpy lupa zstandard imagequant`.
 - Rojo users: `rojo serve` with `default.project.json` maps the same `src/` tree.
 - The sprite modules, PNGs and the place file are generated and git-ignored, because they are large.
 
+## Polish and quality of life (v9)
+
+- **`UI.lua`** gained a shared look and widgets: button shine + hover / press feedback (`UI.feedback`), `UI.tween`, `UI.toast`, `UI.tooltip`, `UI.confirm` (frame `Confirm`, yes button `ConfirmYes`), `UI.badge`, `UI.ticker` (counting numbers), `UI.setEnabled`, `formatShort` / `formatTime`, `maxText` on labels and buttons (scale to fit, capped size). `UI.prefs` turns animations / tooltips off.
+- **Client shell**: a top FX layer for toasts / confirms, a fade between screens, `currentBack` / `currentEnter` per screen (Esc / Backspace and Enter on every menu; Esc / Enter / Space / R in battle), and settings stored in the profile (`Progression.act(p, "settings", ...)`).
+- **New screens**: Settings, My Profile (rank progress, collection by rarity, records), Help, and a daily login popup.
+- **Progression**: stage-scaled story rewards, first-clear bonus (×3 food, a Rare Ticket per finished map), a 7-day login streak, `clears` / `login` / `settings` in the profile, `canImprove` / `readyCount` for "ready" badges, and a raid rotation shifted to start at the easiest boss (`RAID_OFFSET`).
+- **`tests/audit_layout.py`**: drives the real client through ~40 screens in the mock and reports overlapping, clipped, off-screen and too-small items (`--size 854x480` for phones, `--strict`, `--only`, `--dump`).
+
 ## Tests
 
 ```bash
@@ -172,6 +180,7 @@ python tests/test_progression.py            # v8 rules: gacha rates / pity / cop
                                             # rewards and caps, raid battles, a save surviving a JSON (DataStore-style) round trip
 python tests/test_client.py --no-editable   # same with EditableImage disabled -> placeholder fallback
 python tests/test_assets.py                 # every form of every cat has its model and deploy icon in SpriteData
+python tests/audit_layout.py                # v9 layout audit of every screen (also --size 854x480)
 ```
 
 ## Layout
@@ -211,6 +220,7 @@ roblox/
   docs/modes-preview.jpg              Cat vs Cat game modes, Gacha Battle reveal, Sandbox, Boss Rush
   docs/v7-preview.jpg                 Endless, Daily Challenge, Cat Guide
   docs/v8-preview.jpg                 Gacha, My Cats & Teams, Raids
+  docs/v9-preview.jpg                 v9 title screen, My Profile, Settings, My Cats & Teams
 ```
 
 ## Simplifications vs. the original

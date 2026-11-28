@@ -29,7 +29,8 @@ local Battle = require(BC:WaitForChild("Battle"))
 local UpgradeRules = require(BC:WaitForChild("UpgradeRules"))
 local Progression = require(BC:WaitForChild("Progression"))
 local DataFolder = BC:WaitForChild("Data")
-local Data = { Cats = require(DataFolder:WaitForChild("Cats")), Enemies = require(DataFolder:WaitForChild("Enemies")) }
+local Data = { Cats = require(DataFolder:WaitForChild("Cats")), Enemies = require(DataFolder:WaitForChild("Enemies")),
+	Chapters = require(DataFolder:WaitForChild("Chapters")) }   -- story rewards follow each stage's XP
 local Gacha = DataFolder:FindFirstChild("Gacha") and require(DataFolder.Gacha) or { rates = { normal = { r = 7000, s = 2500, u = 500, l = 0 } }, banners = {} }
 Progression.setup({ Data = Data, Config = Config, Gacha = Gacha, Battle = Battle, Rules = UpgradeRules })
 

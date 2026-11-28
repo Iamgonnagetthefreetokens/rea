@@ -27,7 +27,7 @@ function Raid.attackMag(Data, raid, tier)
 end
 
 function Raid.stage(raid, tier)
-	return { name = "Raid - " .. raid.name .. " (" .. tier.name .. ")", width = 4200, baseHp = 1000000, maxEnemies = 0,
+	return { name = raid.name .. " (" .. tier.name .. ")", width = 4200, baseHp = 1000000, maxEnemies = 0,
 		bg = raid.bg or 0, castle = "ec000", xp = 0, energy = 0, e = {} }
 end
 

@@ -142,6 +142,9 @@ def main() -> int:
       end
       M.click(b[1])
       M.runTasks(0)
+      -- v9: spending / quitting asks first - say yes
+      local yes = M.findAll(gui, function(c) return c.Name == "ConfirmYes" end)
+      if #yes > 0 then M.click(yes[1]); M.runTasks(0) end
     end
     M.runTasks(0)
     say("title buttons: " .. #M.buttons(gui))

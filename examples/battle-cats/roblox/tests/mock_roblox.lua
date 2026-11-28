@@ -105,6 +105,13 @@ function M.newInstance(className)
 	M.alive = M.alive + 1
 	self.__props.Activated = signal()
 	self.__props.MouseButton1Click = signal()
+	self.__props.MouseEnter = signal()
+	self.__props.MouseLeave = signal()
+	self.__props.MouseButton1Down = signal()
+	self.__props.MouseButton1Up = signal()
+	self.__props.__attrs = {}
+	self.__props.SetAttribute = function(s, k, v) rawget(s, "__props").__attrs[k] = v end
+	self.__props.GetAttribute = function(s, k) return rawget(s, "__props").__attrs[k] end
 	self.__props.__changed = {}
 	if className == "TextBox" then self.__props.Text = "" end
 	if className == "RemoteEvent" then
@@ -224,6 +231,15 @@ rawget(RunService, "__props").RenderStepped = signal()
 rawget(RunService, "__props").Heartbeat = signal()
 rawget(Players, "__props").PlayerRemoving = signal()
 rawget(RunService, "__props").BindToRenderStep = function() end
+-- tweens finish at once (layout tests only care about where things end up)
+TweenInfo = { new = function(...) return { ... } end }
+rawget(service("TweenService"), "__props").Create = function(_, inst, info, props)
+	local tw = { Completed = signal() }
+	function tw:Play() for k, v in pairs(props) do inst[k] = v end; self.Completed:Fire(Enum.PlaybackState.Completed) end
+	function tw:Cancel() end
+	return tw
+end
+M.tweens = 0
 local UIS = service("UserInputService")
 rawget(UIS, "__props").InputBegan = signal()
 rawget(UIS, "__props").InputChanged = signal()

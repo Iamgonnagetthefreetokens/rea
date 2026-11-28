@@ -343,7 +343,8 @@ Everything you play pays into your collection. The rewards show in green on the 
 
 | What you do | Reward |
 |---|---|
-| Win a story stage | 80 Cat Food, 3,000 XP |
+| Win a story stage | 50 to 300 Cat Food and 1,000 to 12,000 XP (later stages pay more). **The first time** you beat a stage: triple Cat Food, and a Rare Ticket for finishing a whole map |
+| Log in each day | a daily bonus that grows over 7 days in a row (100 Cat Food on day 1 up to 600 Cat Food, 2 Rare Tickets and 2 Catfruit on day 7) |
 | Beat the computer in Cat vs Cat | 60 to 300 Cat Food (by its level), plus XP. A loss still gives a little. |
 | Play Cat vs Cat online | 400 Cat Food for a win, 200 for a draw, 120 for a loss (nothing for quitting) |
 | Boss Rush | Cat Food and XP for every boss beaten; a bonus and Catfruit for clearing it all |
@@ -417,6 +418,19 @@ All of these show up in battle: a 5-star cat really has 40 % more health and att
 - **In a published game** (section 13), your cats, teams, Cat Food and so on are **saved automatically** when you leave, every few minutes, and after big moments like a roll. They're there next time you play.
 - **In Studio**, saving only works if the game has been published once and **Home > Game Settings > Security > "Enable Studio Access to API Services"** is on. Otherwise your collection lasts until you press Stop, and starts fresh next time.
 - The server does all the gacha rolls, power-ups and rewards and checks them, so nobody can give themselves cats or Cat Food by changing their own game.
+
+### The finishing touches (v9)
+
+Version 9 doesn't add new modes. It makes everything nicer to use:
+
+- **Settings** (top-left of the title screen): turn animations, tooltips, the "are you sure?" questions, the key hints on battle buttons, the low-base warning glow and "remember battle speed" on or off. Your choices are remembered.
+- **My Profile**: your Team Rank with a bar to the next rank, how much of each rarity you've collected, and your records (stages cleared, rolls, wins, raids, login streak, best Endless wave and Roguelike run).
+- **Help**: a short "how to play" page.
+- **Keyboard shortcuts**: **Esc** goes back (or pauses a battle), **Enter** plays (the next stage, the Daily, a retry) and **R** retries after a battle. In battle, the number keys 1 to 0 deploy cats.
+- **Battles**: a pause menu (Resume / Restart / Quit), **Retry** and **Next Stage** buttons on the result window, a red warning glow when your base is low, and the speed (x1 / x2) you last picked is remembered.
+- **Stage select**: shows what every stage pays, marks stages you've cleared and the next one to play (it scrolls there for you), and remembers the chapter and map you were on.
+- **Little helpers everywhere**: the "are you sure?" question before spending Cat Food or quitting, red badges on the title screen ("!" for a new Daily, "NEW" for a new raid boss, how many cats are ready to power up), pop-up messages, tooltips when you hover over buttons, buttons that light up and press in, smooth screen fades, Cat Food counting up after a reward, capsule cards that pop in one by one, cats sorted any way you like in My Cats (with "(!)" on cats that can Star Up or Ascend right now), a "My cats" filter in the Cat Guide, and countdowns to the next Daily and the next raid boss.
+- **Layout fixes**: buttons and text no longer overlap, get cut off or hide behind each other, on big screens and small ones.
 
 ---
 
