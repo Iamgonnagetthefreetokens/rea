@@ -79,6 +79,21 @@ function Battle.new(opts)
 	self.events = {}
 	self.result = nil
 	self.paused = false
+	--[[ rules (optional; game modes and the sandbox). All deterministic, so online matches stay in sync.
+	  income        money per frame x this            startMoney   money at the start (both sides)
+	  walletStart   starting Worker Cat level         recharge     recharge times x this
+	  cannonCharge  Cat Cannon charge time x this     hpMult / atkMult   every unit's HP / damage x this
+	  timeLimit     frames (Cat vs Cat); false = no limit
+	  roulette      { cat = {ids}, enemy = {ids}, level, form }: a slot turns into a random cat
+	                from its side's pool every time it is used
+	  sandbox switches (can be changed during the battle):
+	  freeMoney     wallets stay full                 instantRecharge  no recharge time
+	  godBases      bases take no damage
+	  protectEnemyBase  only the enemy base takes no damage (Boss Rush: the bosses are the goal)
+	]]
+	self.rules = opts.rules or {}
+	local rules = self.rules
+	self.cannonFrames = math.max(1, math.floor(cfg.CANNON_CHARGE_FRAMES * (rules.cannonCharge or 1)))
 
 	self.enemyBase = { x = cfg.BASE_MARGIN, hp = stage.baseHp, maxHp = stage.baseHp }
 	self.catBase = { x = stage.width - cfg.BASE_MARGIN, hp = opts.catBaseHp or cfg.CAT_BASE_HP, maxHp = opts.catBaseHp or cfg.CAT_BASE_HP }
@@ -86,8 +101,8 @@ function Battle.new(opts)
 	self.enemySpawnX = cfg.BASE_MARGIN - cfg.SPAWN_BEHIND_BASE
 	self.catSpawnX = stage.width - cfg.BASE_MARGIN + cfg.SPAWN_BEHIND_BASE
 
-	self.walletLevel = 1
-	self.money = 0
+	self.walletLevel = rules.walletStart or 1
+	self.money = rules.startMoney or 0
 	self.cannon = 0
 
 	-- Lineup slots: { catId, formIndex, level }
@@ -95,7 +110,7 @@ function Battle.new(opts)
 	-- Cat vs Cat: the enemy side is another player with cats
 	if opts.enemyLineup then
 		self.versus = true
-		self.foe = { walletLevel = 1, money = 0, cannon = 0, slots = Battle.buildSlots(self, opts.enemyLineup) }
+		self.foe = { walletLevel = rules.walletStart or 1, money = rules.startMoney or 0, cannon = 0, slots = Battle.buildSlots(self, opts.enemyLineup) }
 		local hp = opts.enemyBaseHp or self.catBase.maxHp
 		self.enemyBase.hp, self.enemyBase.maxHp = hp, hp
 	end
@@ -128,6 +143,8 @@ function Battle.buildSlots(self, lineup)
 			local f = cat.f[formIndex]
 			local level = entry[3] or cfg.DEFAULT_CAT_LEVEL
 			local recharge = math.max(cfg.RECHARGE_MIN, f[8] - cfg.RECHARGE_REDUCTION)
+			local rm = self.rules and self.rules.recharge
+			if rm then recharge = math.max(1, math.floor(recharge * rm)) end
 			slots[#slots + 1] = {
 				catId = entry[1], form = formIndex, level = level,
 				name = cat.n[formIndex] or cat.n[1] or ("Cat " .. entry[1]),
@@ -229,17 +246,25 @@ local function buildHits(base, ab, mult)
 	return { { math.floor(base[1] * mult), base[2], true } }
 end
 
-function Battle:spawnEnemy(sp)
+-- rules.hpMult / atkMult
+local function modeMult(self)
+	local r = self.rules or {}
+	return r.hpMult or 1, r.atkMult or 1
+end
+
+function Battle:spawnEnemy(sp, side)
 	local e = self.data.Enemies[sp.enemyId]
 	if not e then return end
+	side = side or "enemy"
 	local s, m = e.s, sp.mag / 100
+	local hm, am = modeMult(self)
 	local ab = e.ab or nil
-	newUnit(self, "enemy", self.enemySpawnX, {
-		hp = math.max(1, math.floor(s[1] * m)), kb = s[2], speed = s[3], tba = s[5], range = s[6],
+	local u = newUnit(self, side, (side == "cat") and self.catSpawnX or self.enemySpawnX, {
+		hp = math.max(1, math.floor(s[1] * m * hm)), kb = s[2], speed = s[3], tba = s[5], range = s[6],
 		area = s[8] == 1, al = e.al, ab = ab, traits = e.t,
-		hits = buildHits({ s[4], s[9] }, ab, m),
+		hits = buildHits({ s[4], s[9] }, ab, m * am),
 	}, { enemyId = sp.enemyId, name = e.n, traits = e.t, boss = sp.boss, money = s[7], layerRange = sp.layer, soul = e.d })
-	if sp.boss then
+	if sp.boss and side == "enemy" then
 		self:emit("boss", sp.enemyId)
 		for _, u in ipairs(self.units) do
 			if u.side == "cat" and targetable(u) and u.x - self.enemyBase.x < self.cfg.BOSS_SHOCK_RANGE then
@@ -247,6 +272,7 @@ function Battle:spawnEnemy(sp)
 			end
 		end
 	end
+	return u
 end
 
 function Battle:deploy(slotIndex, side)
@@ -256,18 +282,70 @@ function Battle:deploy(slotIndex, side)
 	if not slot or self.result then return false end
 	if slot.cooldown > 0 or o.money < slot.cost then return false end
 	if self:countSide(side) >= self.cfg.MAX_CATS_ON_FIELD then return false end
-	local f, mult = slot.stats, slot.mult
-	local ab = f[12] or nil
 	o.money = o.money - slot.cost
 	slot.cooldown = slot.recharge
-	newUnit(self, side, (side == "cat") and self.catSpawnX or self.enemySpawnX, {
-		hp = math.floor(f[1] * mult), kb = f[2], speed = f[3], tba = f[5], range = f[6],
+	self:spawnCat(slot, side)
+	-- Roulette: the used slot turns into another random cat from this side's pool
+	local rl = self.rules.roulette
+	local pool = rl and rl[side]
+	if pool and #pool > 0 then
+		local id = pool[self.random(1, #pool)]
+		local new = Battle.buildSlots(self, { { id, rl.form or 1, rl.level or self.cfg.DEFAULT_CAT_LEVEL } })[1]
+		if new then
+			new.cooldown = slot.cooldown
+			o.slots[slotIndex] = new
+			self:emit("slot", slotIndex, side)
+		end
+	end
+	return true
+end
+
+-- put a cat on the field for `side` from a slot table (see buildSlots); no money / recharge involved
+function Battle:spawnCat(slot, side)
+	local f, mult = slot.stats, slot.mult
+	local hm, am = modeMult(self)
+	local ab = f[12] or nil
+	return newUnit(self, side, (side == "cat") and self.catSpawnX or self.enemySpawnX, {
+		hp = math.max(1, math.floor(f[1] * mult * hm)), kb = f[2], speed = f[3], tba = f[5], range = f[6],
 		area = f[9] == 1, al = f[13], ab = ab, targets = f[11],
-		hits = buildHits({ f[4], f[10] }, ab, mult),
+		hits = buildHits({ f[4], f[10] }, ab, mult * am),
 	}, { catId = slot.catId, form = slot.form, name = slot.name, targetTraits = f[11], soul = f[14],
 		-- Cat vs Cat: defeating a cat pays the other player part of its cost
 		money = self.versus and math.floor(slot.cost * (self.cfg.VERSUS_KILL_MONEY or 0.5)) or nil })
-	return true
+end
+
+--[[ Sandbox: spawn anything on either side.
+  spec = { kind = "cat", id = catId, form = 1.., level = 1.. }  or  { kind = "enemy", id = enemyId, mag = 100, boss = false }
+]]
+function Battle:spawnUnit(spec, side)
+	side = (side == "enemy") and "enemy" or "cat"
+	if self.result then return nil end
+	if spec.kind == "enemy" then
+		return self:spawnEnemy({ enemyId = spec.id, mag = spec.mag or 100, boss = spec.boss, layer = { 0, 9 } }, side)
+	end
+	local slot = Battle.buildSlots(self, { { spec.id, spec.form or 1, spec.level or self.cfg.DEFAULT_CAT_LEVEL } })[1]
+	if not slot then return nil end
+	return self:spawnCat(slot, side)
+end
+
+-- Sandbox helpers
+function Battle:clearField(side)
+	for _, u in ipairs(self.units) do
+		if (side == nil or u.side == side) and u.state ~= "dead" and u.state ~= "revive" and not u.dying then
+			u.hp = 0
+			u.reviveLeft = 0
+			u.dying = true
+			u.kbTime = nil
+			u.state = "move"
+			self:knockback(u, "hb")
+			self:emit("death", u)
+		end
+	end
+end
+
+function Battle:healBases()
+	self.catBase.hp = self.catBase.maxHp
+	self.enemyBase.hp = self.enemyBase.maxHp
 end
 
 function Battle:walletUpgradeCost(side)
@@ -291,7 +369,7 @@ end
 
 function Battle:cannonReady(side)
 	local o = own(self, side)
-	return o ~= nil and o.cannon >= self.cfg.CANNON_CHARGE_FRAMES
+	return o ~= nil and o.cannon >= self.cannonFrames
 end
 
 function Battle:fireCannon(side)
@@ -528,6 +606,10 @@ end
 
 function Battle:damageBase(base, amount, side)
 	if self.result then return end
+	if self.rules.godBases or (self.rules.protectEnemyBase and base == self.enemyBase) then
+		self:emit("basehit", side, amount)
+		return
+	end
 	base.hp = math.max(0, base.hp - amount)
 	self:emit("basehit", side, amount)
 	if base.hp <= 0 then
@@ -755,17 +837,22 @@ function Battle:step()
 	local cfg = self.cfg
 	self.frame = self.frame + 1
 
-	self.money = math.min(self.money + cfg.WALLET.perFrame[self.walletLevel], self:walletMax())
-	if self.cannon < cfg.CANNON_CHARGE_FRAMES then self.cannon = self.cannon + 1 end
+	local rules = self.rules
+	local income = rules.income or 1
+	local cf = self.cannonFrames
+	self.money = math.min(self.money + cfg.WALLET.perFrame[self.walletLevel] * income, self:walletMax())
+	if rules.freeMoney then self.money = self:walletMax() end
+	if self.cannon < cf then self.cannon = self.cannon + 1 end
 	for _, s in ipairs(self.slots) do
-		if s.cooldown > 0 then s.cooldown = s.cooldown - 1 end
+		if s.cooldown > 0 then s.cooldown = rules.instantRecharge and 0 or (s.cooldown - 1) end
 	end
 	local foe = self.foe
 	if foe then
-		foe.money = math.min(foe.money + cfg.WALLET.perFrame[foe.walletLevel], self:walletMax("enemy"))
-		if foe.cannon < cfg.CANNON_CHARGE_FRAMES then foe.cannon = foe.cannon + 1 end
+		foe.money = math.min(foe.money + cfg.WALLET.perFrame[foe.walletLevel] * income, self:walletMax("enemy"))
+		if rules.freeMoney then foe.money = self:walletMax("enemy") end
+		if foe.cannon < cf then foe.cannon = foe.cannon + 1 end
 		for _, s in ipairs(foe.slots) do
-			if s.cooldown > 0 then s.cooldown = s.cooldown - 1 end
+			if s.cooldown > 0 then s.cooldown = rules.instantRecharge and 0 or (s.cooldown - 1) end
 		end
 	end
 
@@ -793,7 +880,9 @@ function Battle:step()
 	if not self.result then self:updateEffects() end
 
 	-- Cat vs Cat time limit: the base with more health left (by share) wins; a tie is a draw
-	if self.versus and not self.result and cfg.VERSUS_TIME_LIMIT and self.frame >= cfg.VERSUS_TIME_LIMIT then
+	local limit = cfg.VERSUS_TIME_LIMIT
+	if rules.timeLimit ~= nil then limit = rules.timeLimit end
+	if self.versus and not self.result and limit and self.frame >= limit then
 		local a = self.catBase.hp / self.catBase.maxHp
 		local b = self.enemyBase.hp / self.enemyBase.maxHp
 		self.result = (a > b) and "win" or ((a < b) and "lose" or "draw")

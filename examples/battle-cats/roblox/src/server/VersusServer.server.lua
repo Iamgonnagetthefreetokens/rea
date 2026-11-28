@@ -7,7 +7,7 @@ happens on and sends the presses to both players, whose games replay the same ba
 frame (see Versus.lua). Leaving a match counts as giving up.
 
 Messages on ReplicatedStorage.BattleCatsVersus (RemoteEvent):
-  client -> server  "queue", lineup | "cancel" | "ready" | "input", action, slot | "leave"
+  client -> server  "queue", lineup, modeKey | "cancel" | "ready" | "input", action, slot | "leave"
   server -> client  "queued", waiting | "start", info | "tick", frame, inputs | "end", result, reason
 ]]
 
@@ -19,8 +19,10 @@ local BC = ReplicatedStorage:WaitForChild("BattleCats")
 local Config = require(BC:WaitForChild("Config"))
 local Battle = require(BC:WaitForChild("Battle"))
 local Versus = require(BC:WaitForChild("Versus"))
+local VersusModes = require(BC:WaitForChild("VersusModes"))
 local DataFolder = BC:WaitForChild("Data")
 local Data = { Cats = require(DataFolder:WaitForChild("Cats")), Enemies = require(DataFolder:WaitForChild("Enemies")) }
+local Gacha = DataFolder:FindFirstChild("Gacha") and require(DataFolder.Gacha) or nil
 
 local remote = ReplicatedStorage:FindFirstChild(Versus.REMOTE)
 if not remote then
@@ -64,7 +66,9 @@ end
 
 local function startMatch(a, b)
 	local seed = math.random(1, 2147483646)
-	local battle = Versus.newBattle(Battle, Config, Data, seed, a.lineup, b.lineup)
+	-- the game mode decides the real lineups and rules (both players get the same result)
+	local mm = VersusModes.build(a.mode, seed, a.lineup, b.lineup, Data, Gacha, Config)
+	local battle = Versus.newBattle(Battle, Config, Data, seed, mm.cat, mm.enemy, mm.rules, mm.baseHp)
 	local m = {
 		players = { a.player, b.player }, sides = { [a.player] = "cat", [b.player] = "enemy" },
 		battle = battle, pending = {}, batch = {}, acc = 0, ready = {}, started = false, born = os.clock(),
@@ -76,7 +80,8 @@ local function startMatch(a, b)
 		local other = (p == a.player) and b.player or a.player
 		remote:FireClient(p, "start", {
 			seed = seed, you = m.sides[p], opponent = other.DisplayName or other.Name,
-			cat = a.lineup, enemy = b.lineup,
+			mode = mm.key, cat = mm.cat, enemy = mm.enemy, rules = mm.rules, baseHp = mm.baseHp,
+			pulls = mm.pulls, banner = mm.banner, preload = mm.preload,
 		})
 	end
 end
@@ -86,12 +91,21 @@ remote.OnServerEvent:Connect(function(player, kind, x, y)
 		if matchOf[player] then return end
 		removeFromQueue(player)
 		local lineup = Versus.sanitizeLineup(x, Data, Config)
-		queue[#queue + 1] = { player = player, lineup = lineup }
-		if #queue >= 2 then
-			local a, b = table.remove(queue, 1), table.remove(queue, 1)
+		local modeKey = (type(y) == "string" and VersusModes.BY_KEY[y]) and y or "classic"
+		queue[#queue + 1] = { player = player, lineup = lineup, mode = modeKey }
+		-- match with the first player waiting for the same mode
+		local first
+		for i = 1, #queue - 1 do
+			if queue[i].mode == modeKey then first = i; break end
+		end
+		if first then
+			local a = table.remove(queue, first)
+			local b = table.remove(queue, #queue)
 			startMatch(a, b)
 		else
-			remote:FireClient(player, "queued", #queue)
+			local waiting = 0
+			for _, q in ipairs(queue) do if q.mode == modeKey then waiting = waiting + 1 end end
+			remote:FireClient(player, "queued", waiting)
 		end
 	elseif kind == "cancel" then
 		removeFromQueue(player)

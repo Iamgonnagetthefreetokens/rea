@@ -8,10 +8,12 @@ This guide takes you from nothing to playing the 2D Battle Cats game in Roblox. 
 - 772 cats, 902 stages, real cat and enemy animations, castles and backgrounds
 - abilities such as freeze, waves, crits and barriers, shown with the game's own effect animations
 - the real buttons and screens: battle buttons, Cat Cannon, Victory! / Defeat..., and the Upgrade screen with Catfruit Evolution
-- three modes:
+- five modes:
   - **Story** (the real stages)
   - **Roguelike**: endless waves, Catfood, Gacha Balls and the real Rare Cat Capsules
-  - **Cat vs Cat**: against another player online, or against the computer at 5 difficulty levels
+  - **Cat vs Cat**: against another player online, or against the computer at 5 difficulty levels, with **8 game modes** such as **Gacha Battle** (10 capsule rolls each, then fight), Uber Fest, Mirror Match and Roulette
+  - **Sandbox**: spawn any cat or any enemy on either side, with switches for free money, instant recharge and unbreakable bases
+  - **Boss Rush**: the story's bosses back to back, at 4 difficulties
 
 **Time needed:** about 15 minutes (most of it is installing Roblox Studio).
 
@@ -25,12 +27,14 @@ This guide takes you from nothing to playing the 2D Battle Cats game in Roblox. 
 4. [Open the game and press Play](#4-open-the-game-and-press-play)
 5. [How to play](#5-how-to-play)
 6. [Roguelike mode](#6-roguelike-mode)
-7. [Cat vs Cat mode](#7-cat-vs-cat-mode)
-8. [Change settings (optional)](#8-change-settings-optional)
-9. [Put the game on Roblox so you can play it outside Studio](#9-put-the-game-on-roblox-so-you-can-play-it-outside-studio)
-10. [Arcade-screen mode (optional)](#10-arcade-screen-mode-optional)
-11. [Troubleshooting](#11-troubleshooting)
-12. [Glossary](#12-glossary)
+7. [Cat vs Cat mode (8 game modes, incl. Gacha Battle)](#7-cat-vs-cat-mode)
+8. [Sandbox mode](#8-sandbox-mode)
+9. [Boss Rush](#9-boss-rush)
+10. [Change settings (optional)](#10-change-settings-optional)
+11. [Put the game on Roblox so you can play it outside Studio](#11-put-the-game-on-roblox-so-you-can-play-it-outside-studio)
+12. [Arcade-screen mode (optional)](#12-arcade-screen-mode-optional)
+13. [Troubleshooting](#13-troubleshooting)
+14. [Glossary](#14-glossary)
 
 ---
 
@@ -172,7 +176,24 @@ Fight as many waves in a row as you can. Each wave is a real stage from the game
 
 Your lineup fights another lineup of cats. Each side has a cat base, Worker Cat and Cat Cannon. **Destroy the other cat base to win.** If no base falls within 5 minutes, the base with more health left wins.
 
-Defeating an enemy cat gives you money. The cats you use are the ones in your **LINEUP**, at their levels and forms.
+Defeating an enemy cat gives you money.
+
+### Game modes
+
+On the left of the Cat vs Cat screen, pick a **game mode** first (the description shows under the buttons). It works against the computer and online. Online, you are only matched with players who picked the **same mode**.
+
+| Mode | What happens |
+|---|---|
+| **Classic** | Your own **LINEUP**, at your levels and forms, against theirs. |
+| **Gacha Battle** | Both players roll the same real Rare Cat Capsule **10 times**. Your 10 cats are shown next to theirs, then you fight with whatever you pulled (Lv 30). |
+| **Uber Fest** | 10 random Uber and Legend Rare cats each, Lv 50, strongest form. |
+| **Mirror Match** | Both players get the **same** 10 random cats. Only skill decides. |
+| **Roulette** | Every time you send out a cat, that button turns into a different random cat. |
+| **Fever Rush** | Triple money, half recharge time, a fast Cat Cannon, smaller bases, and only 2 minutes. |
+| **Glass Cannon** | Every unit has a third of its health and does double damage. |
+| **Penny Pinchers** | 10 random cheap cats each (600 money or less), Lv 40, but only half the money income. |
+
+In the modes that hand out random cats (Gacha Battle, Uber Fest, Mirror Match, Penny Pinchers), both lineups are revealed one capsule at a time before the fight. Against the computer, click **FIGHT!** when you're ready; online, the match starts by itself after a few seconds.
 
 ### Against the computer
 
@@ -196,21 +217,66 @@ Both players need to be in the **same game server**.
 1. Click the **Test** tab at the top of Studio.
 2. Find **Clients and Servers**. Set the number next to **Players** to **2**, then click **Start**.
 3. Studio opens three windows: one **Server** and two **Player** windows.
-4. In **each** Player window, click **CAT VS CAT**, then **Find Opponent**.
+4. In **each** Player window, click **CAT VS CAT**, pick the **same game mode**, then click **Find Opponent**.
 5. The match starts in both windows. The second player sees the field the other way round, so their own base is always on the right.
 6. To finish, click **Cleanup** (red button) in the Test tab.
 
-**In the published game (section 9):**
+**In the published game (section 11):**
 
 - You and a friend join the same server. The easiest way is to join from your friend's profile ("Join"), or start the game at the same time while the server has room.
-- Both of you click **CAT VS CAT > Find Opponent**.
+- Both of you click **CAT VS CAT**, pick the same game mode, and click **Find Opponent**.
 - If you leave a match, it counts as giving up.
 
 > The server referees every online match, so nobody can cheat by changing their own game.
 
 ---
 
-## 8. Change settings (optional)
+## 8. Sandbox mode
+
+Your own battlefield to experiment with. Nothing can go wrong here.
+
+1. On the title screen, click **SANDBOX**, then **Start Sandbox**.
+2. The battle starts with **your lineup** on the deploy buttons, and **Free Money** is on.
+3. The **sandbox panel** is on the right (click **Hide Sandbox** to see the whole field, **Show Sandbox** to bring it back):
+   - **Cats** / **Enemies**: which list to pick from. Every cat (772) and every enemy is in there.
+   - **For: Enemy side** / **For: Your side**: click it to choose who the unit fights for. Yes, you can send enemies to fight for you, and cats against you.
+   - **Search box**: type part of a name (for example *bahamut* or *doge*) or a number.
+   - Click a name in the list, then set it up:
+     - cats: **Form** (normal, evolved, true form) and **Lv** (click **Lv** to go down by 10, **Lv +10** to go up; 1 to 50)
+     - enemies: **Strength** (100 % to 10000 %) and **Boss** (bosses knock everything back when they arrive)
+   - **Amount**: spawn 1, 3, 5 or 10 at once. Then click **SPAWN**.
+4. Switches (green = on):
+   - **Free Money**: your money is always full
+   - **Instant Recharge**: no waiting between deploys
+   - **Unbreakable Bases**: neither base can be destroyed, so the battle never ends
+   - **Enemy AI**: an opponent (Lv 1 to 5, the same ones as in Cat vs Cat) sends cats from the other base
+5. Buttons: **Clear Cats**, **Clear Enemies**, **Heal Bases**, **Fill Cannon**.
+6. **Pause** stops time, but you can still spawn units, which is handy for setting up a big fight before pressing Resume.
+
+> Ideas: 10 Bahamut Cats against a 10000 % boss; your Uber cats against an enemy army; Enemy AI Lv 5 against an army of Titan Cats.
+
+---
+
+## 9. Boss Rush
+
+The story's bosses, one after another.
+
+1. On the title screen, click **BOSS RUSH** and pick a difficulty:
+
+| Difficulty | Bosses | Reward |
+|---|---|---|
+| Easy | 6 of the weakest story bosses | 20,000 XP |
+| Normal | 8 mid-strength bosses | 60,000 XP |
+| Hard | 10 strong bosses (metal ones too) | 150,000 XP |
+| Nightmare | 12 of the strongest, at double strength | 400,000 XP |
+
+2. One boss comes at a time. Each one is a bit stronger than the last, and there's a short break in between.
+3. The enemy base **can't be damaged**: you win by beating **every boss**. Each boss must be beaten within **150 seconds** (the timer is at the top), or you lose.
+4. XP you win goes to your Upgrade screen (LINEUP > Upgrade / Evolve), so you can level your cats for the next try.
+
+---
+
+## 10. Change settings (optional)
 
 You can tweak the game without coding. You only change a number or a word.
 
@@ -225,7 +291,7 @@ You can tweak the game without coding. You only change a number or a word.
 | `Config.CAT_BASE_HP = 8000` | Your base's health | `20000` makes it easier |
 | `Config.DEFAULT_CAT_LEVEL = 20` | Starting level for your cats | `30` |
 | `Config.CANNON_DAMAGE = 600` | Cat Cannon power | `2000` |
-| `Config.DISPLAY_MODE = "Screen"` | Full screen, or arcade machine | `"Arcade"` (see section 10) |
+| `Config.DISPLAY_MODE = "Screen"` | Full screen, or arcade machine | `"Arcade"` (see section 12) |
 | `Config.SHOW_ABILITY_TEXT = false` | Extra pop-up words for abilities (the real game has none) | `true` shows them |
 | `Config.START_XP = 3000000` | XP you start with for upgrading and evolving | `10000000` |
 | `Config.START_CATFRUIT = 5` | How many of every Catfruit you start with | `50` lets you evolve right away |
@@ -242,11 +308,11 @@ You can tweak the game without coding. You only change a number or a word.
 
 ---
 
-## 9. Put the game on Roblox so you can play it outside Studio
+## 11. Put the game on Roblox so you can play it outside Studio
 
 This step is optional. Playing inside Studio (section 4) always works and always shows the real art. You need it to play **Cat vs Cat online** with friends on their own computers.
 
-### 9a. Publish (keep it private)
+### 11a. Publish (keep it private)
 
 1. In Studio, click **File > Publish to Roblox**.
 2. Choose **Create new game…**, type a name (e.g. *My Battle Cats*), and click **Create**.
@@ -254,7 +320,7 @@ This step is optional. Playing inside Studio (section 4) always works and always
 
 > **Important:** The Battle Cats art belongs to PONOS (and PAC-MAN to Bandai Namco). Keep the game **private**, or share it only with friends, so it doesn't get taken down. New games start private, so just don't make it public.
 
-### 9b. Turn on the setting that shows the real art in a published game
+### 11b. Turn on the setting that shows the real art in a published game
 
 In a published game, Roblox only allows the "draw pictures from data" feature this game uses (called *EditableImage*) if two things are true:
 
@@ -271,7 +337,7 @@ In a published game, Roblox only allows the "draw pictures from data" feature th
 3. Turn on **"Allow Mesh / Image APIs"**.
 4. Click **Save**.
 
-### 9c. Play it
+### 11c. Play it
 
 Go to **create.roblox.com > Creations**, click your game, then click **Play**. As the owner, you can play your own private game.
 
@@ -281,11 +347,11 @@ For **Cat vs Cat online**, your friend joins your server (from your profile, cli
 
 ---
 
-## 10. Arcade-screen mode (optional)
+## 12. Arcade-screen mode (optional)
 
 Instead of filling your screen, the same 2D game can play on a big arcade machine screen inside a 3D room. The gameplay stays 2D; the camera just looks at the screen.
 
-1. Open **Config** (section 8).
+1. Open **Config** (section 10).
 2. Change `Config.DISPLAY_MODE = "Screen"` to `Config.DISPLAY_MODE = "Arcade"`. Keep the quote marks.
 3. Press **Play**.
 
@@ -293,7 +359,7 @@ To go back, change it to `"Screen"`.
 
 ---
 
-## 11. Troubleshooting
+## 13. Troubleshooting
 
 **Studio seems frozen when opening the file.**
 
@@ -305,7 +371,7 @@ To go back, change it to `"Screen"`.
 - **In Studio:** open **View > Output**. If you see a line starting with `[BattleCats] using placeholder art`, read the reason after it.
   - Usually Studio just needs restarting.
   - If the reason mentions *SpriteServer*, check that **ServerScriptService** in Explorer contains **SpriteServer** and a **SpriteData** folder. If they're missing, download the file again.
-- **In a published game:** you're missing step **9b**. You need both the ID verification and the "Allow Mesh / Image APIs" switch.
+- **In a published game:** you're missing step **11b**. You need both the ID verification and the "Allow Mesh / Image APIs" switch.
 
 **"Loading art…" never goes away.**
 
@@ -319,13 +385,25 @@ To go back, change it to `"Screen"`.
 **I can't evolve a cat.**
 
 - Evolved forms need **level 10**. True / Ultra forms need the level shown in the Catfruit Evolution window (often 30), the Catfruit, and the XP.
-- Win stages to earn XP and Catfruit, or raise `Config.START_XP` / `Config.START_CATFRUIT` (section 8).
+- Win stages to earn XP and Catfruit, or raise `Config.START_XP` / `Config.START_CATFRUIT` (section 10).
 - Some cats have no True Form, so the Evolve button disappears once they reach their last form.
 
 **"Find Opponent" keeps waiting.**
 
 - Another player in the **same server** must also click **Find Opponent**. In Studio, use **Test > Clients and Servers** with 2 players (section 7). Pressing the normal Play button only makes one player.
 - If it says *"The multiplayer server is not running"*, check that **ServerScriptService** contains **VersusServer**. If it is missing, download the file again.
+
+**"Find Opponent" waits even though my friend also pressed it.**
+
+- You are matched only with someone who picked the **same game mode**. Both pick the same one (for example both **Classic**) and try again.
+
+**Some cats in the Gacha Battle reveal show only their name.**
+
+- A few collab cats have no deploy icon in the game files. They still fight normally.
+
+**I lose every Boss Rush.**
+
+- Start with **Easy**, level your cats with the XP you win, and use cats that are strong against the boss (search for them in LINEUP). Each boss must fall within 150 seconds.
 
 **The capsule machine doesn't animate.**
 
@@ -350,7 +428,7 @@ To go back, change it to `"Screen"`.
 
 ---
 
-## 12. Glossary
+## 14. Glossary
 
 - **Roblox Studio**: the free program for building Roblox games. It's where you open the file.
 - **`.rbxlx` file**: a Roblox game saved as a file on your computer.
@@ -360,6 +438,8 @@ To go back, change it to `"Screen"`.
 - **ID verification**: Roblox confirms you're 13+ using a photo ID. It's needed for EditableImage in published games.
 - **Server**: the Roblox computer that runs one copy of a published game. Players in the same server can play Cat vs Cat together.
 - **Gacha Ball / Rare Cat Capsule**: one roll of the capsule machine, which gives a random rare, super rare, Uber or Legend cat.
+- **Sandbox**: a free-play mode with no goal, where you place any units you like.
+- **Uber / Legend Rare**: the rarest (and usually strongest) cats in the capsules.
 
 ---
 

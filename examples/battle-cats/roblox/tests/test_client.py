@@ -291,6 +291,77 @@ def main() -> int:
     say("online match: client result=" .. onlineWin .. ", rival got end=" .. tostring(endMsg and endMsg[2]) .. " (" .. tostring(endMsg and endMsg[3]) .. ")")
     M.online = started and endMsg ~= nil and #M.buttons(gui, "Play Again") > 0 and ((onlineWin == "win") == (endMsg[2] == "lose"))
     one("Back"); one("Back")
+
+    -- CAT VS CAT game modes vs the computer: Gacha Battle (10 capsule rolls each, shown, then FIGHT!)
+    one("CAT VS CAT"); one("Gacha Battle")
+    say("mode description shown: " .. tostring(hasText("Both players roll")))
+    one("Lv 1"); M.runTasks(0)
+    local cards = M.findAll(gui, function(c) return c.ClassName == "Frame" and c.LayoutOrder and c.LayoutOrder >= 1 and c.Visible ~= false and #c:GetChildren() >= 3 end)
+    say("gacha battle reveal: " .. #cards .. " capsule cards, fight button=" .. #M.buttons(gui, "FIGHT!"))
+    local revealOk = #cards >= 20 and #M.buttons(gui, "FIGHT!") == 1
+    one("FIGHT!"); M.runTasks(0)
+    frames(300, 1/30)
+    local gachaBattle = #M.buttons(gui, "Pause") > 0
+    one("Pause"); one("Quit")
+    -- Roulette vs the computer, played to the end (slots spin into new cats)
+    one("Roulette"); one("Lv 1"); M.runTasks(0)
+    local firstNames = {}
+    for _, l in ipairs(M.findAll(gui, function(c) return c.ClassName == "TextLabel" and c.Parent and c.Parent.ClassName == "TextButton" and c.Parent.LayoutOrder and c.Parent.LayoutOrder >= 1 end)) do firstNames[#firstNames + 1] = l.Text end
+    got, n = play(30 * 60 * 6, { "Play Again" })
+    say("roulette vs computer: ended=" .. tostring(got) .. " after " .. n .. " renders")
+    M.vsModes = revealOk and gachaBattle and got == "Play Again"
+    one("Back")
+
+    -- online with a game mode: both pick Gacha Battle -> both rolls shown -> the match starts
+    rawset(p2, "__inbox", {})
+    remote.OnServerEvent:Fire(p2, "queue", { { 0, 1, 10 } }, "gacha")
+    one("Gacha Battle"); one("Find Opponent"); M.runTasks(0); M.runTasks(0)
+    local startMsg
+    for _, m in ipairs(rawget(p2, "__inbox")) do if m[1] == "start" then startMsg = m end end
+    remote.OnServerEvent:Fire(p2, "ready")
+    for i = 1, 400 do hb:Fire(1/30); frames(1, 1/30) end
+    local inBattle = #M.buttons(gui, "Pause") > 0
+    remote.OnServerEvent:Fire(p2, "leave")
+    for i = 1, 120 do hb:Fire(1/30); frames(1, 1/30); if #M.buttons(gui, "Play Again") > 0 then break end end
+    local info = startMsg and startMsg[2]
+    say(string.format("online gacha battle: mode=%s pulls=%s banner=%s, battle started=%s, rival left -> %s",
+      tostring(info and info.mode), tostring(info and info.pulls and #info.pulls.cat), tostring(info and info.banner),
+      tostring(inBattle), hasText("You win!") and "win" or "?"))
+    M.onlineMode = info ~= nil and info.mode == "gacha" and info.pulls ~= nil and #info.pulls.cat == 10 and inBattle and hasText("You win!")
+    one("Back"); one("Classic"); one("Back")
+
+    -- SANDBOX: spawn a Bahamut on the enemy side and 3 Doges on yours, flip the switches
+    one("SANDBOX"); one("Start Sandbox"); M.runTasks(0); frames(5, 1/30)
+    local function rows() return M.findAll(gui, function(c) return c.Name == "SandboxRow" end) end
+    local catRows = #rows()
+    local box = M.findAll(gui, function(c) return c.ClassName == "TextBox" end)[1]
+    box.Text = "bahamut"; frames(1)
+    local r = rows()
+    say("sandbox: " .. catRows .. " cat rows, search 'bahamut' -> " .. #r .. " (" .. (r[1] and M.textOf(r[1]) or "-") .. ")")
+    M.click(r[1]); one("Lv +10"); one("Form 1/"); one("SPAWN"); M.runTasks(0)
+    one("Enemies"); box.Text = "doge"; frames(1)
+    r = rows()
+    M.click(r[1]); one("For: Enemy side"); one("Strength 100%"); one("Amount: 1"); one("SPAWN"); M.runTasks(0)
+    frames(20, 1/30)
+    local units = #M.findAll(gui, function(c) return string.match(c.Name or "", "^Unit%d+$") ~= nil end)
+    one("Free Money: ON"); one("Unbreakable Bases: off"); one("Instant Recharge: off"); one("Enemy AI: off")
+    frames(300, 1/30)
+    local switches = #M.buttons(gui, "Free Money: off") + #M.buttons(gui, "Unbreakable Bases: ON") + #M.buttons(gui, "Enemy AI: Lv 1")
+    one("Clear Enemies"); one("Clear Cats"); one("Heal Bases"); one("Fill Cannon"); frames(90, 1/30)
+    local left = #M.findAll(gui, function(c) return string.match(c.Name or "", "^Unit%d+$") ~= nil end)
+    one("Hide Sandbox"); one("Show Sandbox")
+    say(string.format("sandbox: %d units after spawning, switches flipped %d/3, %d units left after Clear (AI may have sent more)", units, switches, left))
+    M.sandbox = catRows > 20 and #r > 0 and units >= 4 and switches == 3
+    one("Pause"); one("Quit"); one("Back")
+
+    -- BOSS RUSH (Easy): the story's bosses one after another
+    one("BOSS RUSH"); one("Easy  -  6 bosses"); M.runTasks(0)
+    got, n = play(30 * 60 * 8, { "Try Again" })
+    local banner = M.findAll(gui, function(c) return c.Name == "BossBanner" end)[1]
+    say("boss rush: ended=" .. tostring(got) .. " after " .. n .. " renders, " ..
+      (hasText("All 6 bosses defeated") and "all bosses beaten" or "lost") .. ", last banner: " .. tostring(banner and banner.Text))
+    M.bossRush = got == "Try Again"
+    one("Back"); one("Back")
     say("instances created " .. M.instances .. ", alive " .. M.alive)
     local SA = require(M.service("ReplicatedStorage").BattleCats.SpriteAtlas)
     local withArt = #M.findAll(gui, function(c) return c.ClassName == "ImageLabel" and rawget(c, "__props").ImageContent ~= nil end)
@@ -305,7 +376,9 @@ def main() -> int:
         print("FAIL: the Upgrade screen did not open")
         return 1
     for flag, what in (("rogueWave", "the first roguelike wave was not cleared"), ("gachaRoll", "the capsule machine did not roll"),
-                       ("vsAI", "the match against the computer did not finish"), ("online", "the online match did not work")):
+                       ("vsAI", "the match against the computer did not finish"), ("online", "the online match did not work"),
+                       ("vsModes", "the Gacha Battle / Roulette modes did not work"), ("onlineMode", "the online Gacha Battle did not work"),
+                       ("sandbox", "the sandbox did not work"), ("bossRush", "Boss Rush did not finish")):
         if not M[flag]:
             print("FAIL:", what)
             return 1

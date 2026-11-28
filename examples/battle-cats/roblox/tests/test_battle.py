@@ -168,6 +168,9 @@ def ability_test(L, cfg, Battle, data, chapters) -> int:
         for fi, f in cat.f.items():
             if f[12]:
                 for k in f[12].keys():
+                    # (a full wave, not a mini wave: those count separately)
+                    if k == "wave" and f[12][k][3] == 1:
+                        continue
                     by_ab.setdefault(k, []).append((cid, fi))
     lineup = []
     for k in want_cat:

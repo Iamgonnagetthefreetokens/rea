@@ -9,7 +9,7 @@ battle without sending whole battle states over the network.
 
   Versus.stage(Config)                     the battlefield (no enemy waves, two cat bases)
   Versus.sanitizeLineup(lineup, Data, Config)
-  Versus.newBattle(Battle, Config, Data, seed, catLineup, enemyLineup)
+  Versus.newBattle(Battle, Config, Data, seed, catLineup, enemyLineup, rules, baseHp)
   Versus.apply(battle, input)              input = { f = frame, s = "cat"|"enemy", a = "deploy"|"wallet"|"cannon", i = slot }
 ]]
 
@@ -63,11 +63,13 @@ function Versus.sanitizeLineup(lineup, Data, Config)
 	return out
 end
 
-function Versus.newBattle(Battle, Config, Data, seed, catLineup, enemyLineup)
+-- rules / baseHp: from a game mode (VersusModes.build); stage: optional battlefield override (sandbox)
+function Versus.newBattle(Battle, Config, Data, seed, catLineup, enemyLineup, rules, baseHp, stage)
+	local hp = baseHp or Versus.BASE_HP
 	return Battle.new({
-		config = Config, data = Data, stage = Versus.stage(Config), random = Versus.rng(seed),
+		config = Config, data = Data, stage = stage or Versus.stage(Config), random = Versus.rng(seed),
 		lineup = catLineup, enemyLineup = enemyLineup,
-		catBaseHp = Versus.BASE_HP, enemyBaseHp = Versus.BASE_HP,
+		catBaseHp = hp, enemyBaseHp = hp, rules = rules,
 	})
 end
 
