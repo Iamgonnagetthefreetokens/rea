@@ -147,6 +147,7 @@ Inst.__index = function(self, k)
 	if k == "Destroy" then return function(s)
 		if rawget(s, "__destroyed") then return end
 		rawset(s, "__destroyed", true)
+		rawset(s, "__pixels", nil)   -- a destroyed EditableImage frees its pixels (as in Roblox)
 		M.alive = M.alive - 1
 		for _, c in ipairs(s:GetChildren()) do c:Destroy() end
 		s.Parent = nil

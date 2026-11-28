@@ -22,8 +22,8 @@ VersusAI.LEVELS = {
 	{ name = "Kitten",   think = 40, lv = 10, form = 1, pool = { 0 },          wallet = 0, cannon = false, save = false },
 	{ name = "Alley Cat", think = 24, lv = 20, form = 2, pool = { 0, 2 },       wallet = 3, cannon = true,  save = false },
 	{ name = "Fighter",  think = 15, lv = 30, form = 2, pool = { 0, 2, 3 },    wallet = 5, cannon = true,  save = true },
-	{ name = "Champion", think = 9,  lv = 40, form = 3, pool = { 0, 3, 4 },    wallet = 7, cannon = true,  save = true },
-	{ name = "Legend",   think = 5,  lv = 50, form = 3, pool = { 3, 4 },       wallet = 7, cannon = true,  save = true },
+	{ name = "Champion", think = 9,  lv = 40, form = 3, pool = { 0, 3, 4 },    wallet = 9, cannon = true,  save = true },
+	{ name = "Legend",   think = 5,  lv = 50, form = 3, pool = { 3, 4 },       wallet = 11, cannon = true,  save = true },
 }
 
 local BASIC = { 0, 1, 2, 3, 4, 5, 6, 7, 8 }

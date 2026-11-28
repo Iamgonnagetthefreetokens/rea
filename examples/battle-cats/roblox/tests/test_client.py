@@ -114,7 +114,9 @@ def main() -> int:
       for i = 1, n do M.RunService.RenderStepped:Fire(dt or 1/60); M.runTasks(dt or 1/60) end
     end
     local function one(text)
-      local b = M.buttons(gui, text)
+      -- an exact label first (so "Back" doesn't hit a deploy button like "Power Backhoe Cat"), else a partial match
+      local b = M.findAll(gui, function(c) return c.ClassName == "TextButton" and M.textOf(c) == text end)
+      if #b == 0 then b = M.buttons(gui, text) end
       if #b == 0 then
         local all = {}
         for _, x in ipairs(M.buttons(gui)) do all[#all + 1] = M.textOf(x) end
@@ -249,6 +251,7 @@ def main() -> int:
     M.gachaRoll = #rolled > 0 and not machine:find("No Gacha")
     one("Back"); one("Back")
 
+    collectgarbage("collect")
     -- CAT VS CAT against the computer (Lv 5)
     one("CAT VS CAT")
     say("cat vs cat menu: find=" .. #M.buttons(gui, "Find Opponent") .. " ai levels=" .. #M.buttons(gui, "Lv "))
@@ -258,6 +261,7 @@ def main() -> int:
     M.vsAI = got == "Play Again"
     one("Back")
 
+    collectgarbage("collect")
     -- CAT VS CAT online: the real VersusServer with a second (scripted) player
     local Players = M.service("Players")
     local p2 = M.newInstance("Player"); p2.Name = "Rival"; p2.Parent = Players
@@ -292,6 +296,7 @@ def main() -> int:
     M.online = started and endMsg ~= nil and #M.buttons(gui, "Play Again") > 0 and ((onlineWin == "win") == (endMsg[2] == "lose"))
     one("Back"); one("Back")
 
+    collectgarbage("collect")
     -- CAT VS CAT game modes vs the computer: Gacha Battle (10 capsule rolls each, shown, then FIGHT!)
     one("CAT VS CAT"); one("Gacha Battle")
     say("mode description shown: " .. tostring(hasText("Both players roll")))
@@ -303,6 +308,7 @@ def main() -> int:
     frames(300, 1/30)
     local gachaBattle = #M.buttons(gui, "Pause") > 0
     one("Pause"); one("Quit")
+    collectgarbage("collect")
     -- Roulette vs the computer, played to the end (slots spin into new cats)
     one("Roulette"); one("Lv 1"); M.runTasks(0)
     local firstNames = {}
@@ -330,6 +336,7 @@ def main() -> int:
     M.onlineMode = info ~= nil and info.mode == "gacha" and info.pulls ~= nil and #info.pulls.cat == 10 and inBattle and hasText("You win!")
     one("Back"); one("Classic"); one("Back")
 
+    collectgarbage("collect")
     -- SANDBOX: spawn a Bahamut on the enemy side and 3 Doges on yours, flip the switches
     one("SANDBOX"); one("Start Sandbox"); M.runTasks(0); frames(5, 1/30)
     local function rows() return M.findAll(gui, function(c) return c.Name == "SandboxRow" end) end
@@ -354,6 +361,7 @@ def main() -> int:
     M.sandbox = catRows > 20 and #r > 0 and units >= 4 and switches == 3
     one("Pause"); one("Quit"); one("Back")
 
+    collectgarbage("collect")
     -- BOSS RUSH (Easy): the story's bosses one after another
     one("BOSS RUSH"); one("Easy  -  6 bosses"); M.runTasks(0)
     got, n = play(30 * 60 * 8, { "Try Again" })
@@ -362,6 +370,65 @@ def main() -> int:
       (hasText("All 6 bosses defeated") and "all bosses beaten" or "lost") .. ", last banner: " .. tostring(banner and banner.Text))
     M.bossRush = got == "Try Again"
     one("Back"); one("Back")
+
+    collectgarbage("collect")
+    -- (v7) catch every new battle so the endless / daily tests can end one early
+    local BattleMod = require(M.service("ReplicatedStorage").BattleCats.Battle)
+    local origNew = BattleMod.new
+    BattleMod.new = function(...) local bt = origNew(...); M.lastBattle = bt; return bt end
+    local function forceEnd(r)
+      local bt = M.lastBattle
+      if bt and not bt.result then bt.result = r; bt:emit("result", r) end
+    end
+    local function guideRows() return M.findAll(gui, function(c) return type(c.Name) == "string" and c.Name:sub(1, 8) == "GuideCat" end) end
+
+    collectgarbage("collect")
+    -- CAT GUIDE: search, open a cat, flip its forms, filter by rarity, put it in the lineup
+    one("CAT GUIDE"); frames(2)
+    local allRows = #guideRows()
+    local gbox = M.findAll(gui, function(c) return c.ClassName == "TextBox" end)[1]
+    gbox.Text = "bahamut"; frames(1)
+    local rows = guideRows()
+    if rows[1] then M.click(rows[1]); M.runTasks(0) end
+    frames(3)
+    local tabs = #M.buttons(gui, " form")
+    local hadAbilities = hasText("Immune") or hasText("Strong") or hasText("No special abilities") or hasText("Long distance") or hasText("Critical")
+    one("Evolved form"); frames(2)
+    local evolvedName = hasText("Crazed Bahamut") or hasText("Awakened Bahamut")
+    gbox.Text = ""; frames(1)
+    one("Uber Rare"); frames(1)
+    local ubers = #guideRows()
+    one("Put in Lineup slot"); frames(1)
+    say("cat guide: " .. allRows .. " rows, 'bahamut' -> " .. #rows .. ", form tabs " .. tabs .. ", evolved name shown " .. tostring(evolvedName) ..
+      ", abilities " .. tostring(hadAbilities) .. ", uber filter -> " .. ubers .. " rows")
+    M.guide = #rows >= 1 and tabs >= 3 and evolvedName and allRows > 700 and ubers > 100 and ubers < allRows
+    one("Back")
+
+    collectgarbage("collect")
+    -- ENDLESS SURVIVAL: survive a few waves, then lose on purpose to see the result screen
+    one("ENDLESS"); one("Start Endless"); M.runTasks(0)
+    got, n = play(30 * 60 * 3, { "Play Again" })
+    local eb = M.findAll(gui, function(c) return c.Name == "EndlessBanner" end)[1]
+    local bannerText = tostring(eb and eb.Text)
+    if not got then forceEnd("lose"); got, n = play(300, { "Play Again" }) end
+    say("endless: ended=" .. tostring(got) .. ", banner before the end: " .. bannerText .. ", result says survived: " .. tostring(hasText("Survived")))
+    M.endless = got == "Play Again" and hasText("Survived") and (bannerText:find("Wave") ~= nil)
+    one("Back"); one("Back")
+
+    collectgarbage("collect")
+    -- DAILY CHALLENGE: today's stage with its twist; claim the reward
+    one("DAILY CHALLENGE")
+    local twist = M.findAll(gui, function(c) return c.ClassName == "TextLabel" and c.Text and c.Text:sub(1, 7) == "Twist: " end)[1]
+    one("Start Challenge"); M.runTasks(0)
+    got, n = play(30 * 60 * 4, { "Try Again" })
+    if not got then forceEnd("win"); got, n = play(300, { "Try Again" }) end
+    local claimed = hasText("Daily Challenge complete") or hasText("So close")
+    say("daily: " .. tostring(twist and twist.Text) .. ", ended=" .. tostring(got) .. " after " .. n .. " renders, result text " .. tostring(claimed))
+    one("Back")
+    local doneNote = hasText("Done for today") or #M.buttons(gui, "Start Challenge") > 0
+    M.daily = twist ~= nil and got == "Try Again" and claimed and doneNote
+    one("Back")
+    BattleMod.new = origNew
     say("instances created " .. M.instances .. ", alive " .. M.alive)
     local SA = require(M.service("ReplicatedStorage").BattleCats.SpriteAtlas)
     local withArt = #M.findAll(gui, function(c) return c.ClassName == "ImageLabel" and rawget(c, "__props").ImageContent ~= nil end)
@@ -378,7 +445,9 @@ def main() -> int:
     for flag, what in (("rogueWave", "the first roguelike wave was not cleared"), ("gachaRoll", "the capsule machine did not roll"),
                        ("vsAI", "the match against the computer did not finish"), ("online", "the online match did not work"),
                        ("vsModes", "the Gacha Battle / Roulette modes did not work"), ("onlineMode", "the online Gacha Battle did not work"),
-                       ("sandbox", "the sandbox did not work"), ("bossRush", "Boss Rush did not finish")):
+                       ("sandbox", "the sandbox did not work"), ("bossRush", "Boss Rush did not finish"),
+                       ("guide", "the Cat Guide did not work"), ("endless", "Endless Survival did not work"),
+                       ("daily", "the Daily Challenge did not work")):
         if not M[flag]:
             print("FAIL:", what)
             return 1

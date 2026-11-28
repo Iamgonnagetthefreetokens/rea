@@ -71,7 +71,8 @@ Roblox normally needs every image uploaded to get an asset id, and bulk upload n
   - real first-spawn and respawn timings, counts, and base-HP triggers
   - magnification, max enemies on field
   - bosses with a shockwave
-- **Economy**: 8 Worker Cat levels, recharge timers, Cat Cannon.
+- **Economy**: 12 Worker Cat levels (wallet 500 → 6000; income gains shrink above 4000), recharge timers, Cat Cannon.
+  - `Config.MAX_DEPLOY_COST` (= the top wallet) caps deploy costs, so the handful of cats above 6000 (some Ubers at 6150–6600, High Lord Babel 6750, the Killer cats 7500) can always be deployed.
 - **Levels**: per-cat growth curves from `unitlevel.csv`.
 - **Screens**:
   - title
@@ -102,6 +103,9 @@ Roblox normally needs every image uploaded to get an asset id, and bulk upload n
 - **Boss Rush**: story bosses (deduplicated) ranked by HP x attack at their story magnification, split into 4 tiers (metal bosses only on Hard and Nightmare).
   - Bosses are spawned one at a time by the client's `mode.onStep` hook, +8 % strength each, 150 s per boss.
   - `rules.protectEnemyBase` makes the bosses the only way to win.
+- **Endless Survival** (`Extras.storyEnemies` / `Extras.endlessWave`): every story enemy ranked by strength; each wave draws from a window that climbs 4.5 % of the list per wave, then +12 % magnification per wave past 18. 3 + wave/2 enemies (max 12), a story boss every 5th wave, no metal before wave 6. Next wave after a clear (3 s) or after 75 s. XP = 400 × wave for every cleared wave.
+- **Daily Challenge** (`Extras.daily`): a seeded pick (UTC day number) of an Empire of Cats / Stories of Legend stage plus one of 7 rule twists (`Extras.DAILY_TWISTS`), same for every player. Reward 3–5× the stage XP, once a day.
+- **Cat Guide**: every cat by rarity / search, looping walk + attack preview, level-scaled stats, abilities in words (`Extras.describe`), "put in lineup".
 - **Battle rules** (`opts.rules` in `Battle.new`, all deterministic): `income`, `startMoney`, `walletStart`, `recharge`, `cannonCharge`, `hpMult`, `atkMult`, `timeLimit`, `roulette`, `freeMoney`, `instantRecharge`, `godBases`, `protectEnemyBase`.
 
 ## Rebuilding from scratch
@@ -121,6 +125,8 @@ python bc_roblox.py place                             # -> BattleCats.rbxlx
 Python needs `pycryptodome pillow numpy lupa zstandard imagequant`.
 - `tools/setup_reference.sh` rebuilds the whole `_reference/` input folder (game files, BCU packs, Python venv); it is safe to run again.
 - To add chapters, edit `CHAPTERS` in `bc_roblox.py`.
+- Cat forms: `unitNNN.csv` always has a third stat line, but a true form only exists if the game ships its model. `bc_roblox.py data` keeps only forms with art. `python bc_roblox.py prune-forms bcu/org extracted` applies the same rule to already generated `Data/Cats`.
+- Ancient Egg cats: their 1st and 2nd forms are eggs. The sprite exporter takes their models / icons from `org/img/m/NNN/` (2nd form = egg `unitbuy.csv` column 62, 1st form = egg 000); the hatched form uses the unit folder.
 - Rojo users: `rojo serve` with `default.project.json` maps the same `src/` tree.
 - The sprite modules, PNGs and the place file are generated and git-ignored, because they are large.
 
@@ -136,13 +142,16 @@ python tests/render_battle.py               # screenshot of a running battle, la
 python tests/render_upgrade.py              # the Upgrade screen, Catfruit Evolution window and evolve animation (/tmp/upgrade.png)
 python tests/test_modes.py                  # roguelike run, capsule rates, every AI level, online lockstep = server,
                                             # all 8 Cat vs Cat modes (same seed = same match, AIs finish each, rules,
-                                            # lockstep with Roulette), sandbox spawning of every cat form / enemy, Boss Rush
+                                            # lockstep with Roulette), sandbox spawning of every cat form / enemy, Boss Rush,
+                                            # 12-level Worker Cat up to 6000, cost cap, real forms, Endless / Daily logic
 python tests/test_storage.py                # binary models decode losslessly (Python + Lua); shared entries resolve
 python tests/test_client.py                 # real client vs. a mocked Roblox API: every screen, a win, a loss,
                                             # a roguelike wave + capsule roll, vs computer, an online match against
                                             # the real VersusServer, Gacha Battle reveal, Roulette, an online Gacha
-                                            # Battle, the sandbox panel and a Boss Rush; Lua sprite decoder vs Python
+                                            # Battle, the sandbox panel, a Boss Rush, the Cat Guide, an Endless run and the
+                                            # Daily Challenge; Lua sprite decoder vs Python
 python tests/test_client.py --no-editable   # same with EditableImage disabled -> placeholder fallback
+python tests/test_assets.py                 # every form of every cat has its model and deploy icon in SpriteData
 ```
 
 ## Layout

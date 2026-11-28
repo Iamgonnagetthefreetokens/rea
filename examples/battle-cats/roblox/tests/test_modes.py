@@ -439,6 +439,80 @@ safe, hurt, boss, nb = br()
 check(safe and hurt, "the enemy base can't be hurt, your base can")
 check(boss and nb > 20, f"bosses spawn as bosses; the story has {nb} boss spawns to pick from")
 
+# ------------------------------------------------------------------ v7: wallet, costs, forms, extras
+print("Worker Cat / costs / forms (v7)")
+G.Extras = load(L, ROOT / "Extras.lua")
+wl = L.execute("""
+return function()
+  local W = Config.WALLET
+  local out = { levels = #W.maxMoney, top = W.maxMoney[#W.maxMoney], costs = #W.upgradeCost, rates = #W.perFrame }
+  -- money speeds up every level, by less and less after 4000
+  out.faster, out.shrinking = true, true
+  for i = 2, #W.perFrame do
+    if W.perFrame[i] <= W.perFrame[i - 1] then out.faster = false end
+    if i > 9 and (W.perFrame[i] - W.perFrame[i - 1]) >= (W.perFrame[i - 1] - W.perFrame[i - 2]) then out.shrinking = false end
+  end
+  -- a battle can really upgrade all the way to 6000
+  local stage = { name = "t", width = 3000, baseHp = 1000, maxEnemies = 0, bg = 0, castle = "ec000", xp = 0, energy = 0, e = {} }
+  local b = Battle.new({ config = Config, data = Data, stage = stage, lineup = { { 0, 1, 30 } } })
+  for _ = 1, 20 do b.money = 1e6; b:upgradeWallet("cat") end
+  out.reached = b:walletMax("cat")
+  -- every cat form can be deployed with a full wallet, and has a matching name
+  local over, forms, badNames, cats = 0, 0, 0, 0
+  for id, cat in pairs(Data.Cats) do
+    cats = cats + 1
+    if #cat.n ~= #cat.f then badNames = badNames + 1 end
+    for f = 1, #cat.f do
+      forms = forms + 1
+      local slot = Battle.buildSlots(b, { { id, f, 30 } })[1]
+      if slot.cost > out.top then over = over + 1 end
+    end
+  end
+  out.over, out.forms, out.badNames, out.cats = over, forms, badNames, cats
+  return out
+end
+""")()
+check(wl["levels"] == 12 and wl["costs"] == 11 and wl["rates"] == 12 and wl["top"] == 6000, f"Worker Cat has {wl['levels']} levels up to {wl['top']}")
+check(wl["faster"] and wl["shrinking"], "money comes in faster every level, by a smaller step after 4000")
+check(wl["reached"] == 6000, f"a battle's wallet upgrades all the way to {wl['reached']}")
+check(wl["over"] == 0, f"every one of the {wl['forms']} cat forms costs at most 6000 ({wl['over']} over)")
+check(wl["badNames"] == 0 and wl["forms"] < wl["cats"] * 3, f"{wl['cats']} cats, {wl['forms']} real forms (no copied 'true forms'), names match forms")
+
+ex = L.execute("""
+return function()
+  local out = {}
+  local pool = Extras.storyEnemies(Chapters, Data)
+  out.pool = #pool
+  local w1, w30 = Extras.endlessWave(pool, 1, math.random, 30), Extras.endlessWave(pool, 30, math.random, 30)
+  local function power(w) local s = 0 for _, e in ipairs(w) do s = s + e.mag end return s end
+  out.w1, out.w30, out.harder = #w1, #w30, power(w30) > power(w1)
+  local boss = false
+  for _, e in ipairs(Extras.endlessWave(pool, 5, math.random, 30)) do if e.boss then boss = true end end
+  out.boss = boss
+  out.metalEarly = false
+  for w = 1, 5 do for _, e in ipairs(Extras.endlessWave(pool, w, math.random, 30)) do
+    for _, t in ipairs(Data.Enemies[e.id].t or {}) do if t == "metal" then out.metalEarly = true end end
+  end end
+  local a, b2, c = Extras.daily(Chapters, 20000), Extras.daily(Chapters, 20000), Extras.daily(Chapters, 20001)
+  out.same = a.stage == b2.stage and a.twist == b2.twist
+  local differ = 0
+  for d = 20000, 20013 do local x = Extras.daily(Chapters, d) if x.stage ~= a.stage or x.twist ~= a.twist then differ = differ + 1 end end
+  out.differ = differ
+  out.ok = a.stage ~= nil and a.twist ~= nil and a.ci <= 2 and #a.stage.e > 0
+  -- daily rules really run
+  local bt = Battle.new({ config = Config, data = Data, stage = a.stage, lineup = { { 0, 1, 30 } }, rules = a.twist.rules })
+  for _ = 1, 300 do bt:step() end
+  out.runs = bt.frame == 300
+  local d = Extras.describe(Data.Cats[35].f[1]); out.descText = table.concat(d, " | ")
+  out.desc = #d
+  return out
+end
+""")()
+check(ex["pool"] > 100 and ex["harder"] and ex["w30"] > ex["w1"], f"Endless: {ex['pool']} story enemies, wave 1 has {ex['w1']} enemies, wave 30 has {ex['w30']} (and stronger)")
+check(ex["boss"] and not ex["metalEarly"], "Endless: a boss every 5th wave, no metal enemies in the first waves")
+check(ex["same"] and ex["differ"] >= 10 and ex["ok"] and ex["runs"], f"Daily Challenge: same for everyone on a day, changes on {ex['differ']}/13 other days, its rules run")
+check(ex["desc"] > 0, "Cat Guide describes abilities in plain words: " + str(ex["descText"]))
+
 # the server script and client compile
 for path in [HERE.parent / "src" / "server" / "VersusServer.server.lua", HERE.parent / "src" / "client" / "BattleCatsClient.client.lua"]:
     ok = L.eval("function(src) return loadstring(src) ~= nil end")(path.read_text("utf-8"))

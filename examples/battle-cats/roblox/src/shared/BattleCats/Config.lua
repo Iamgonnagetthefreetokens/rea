@@ -32,12 +32,17 @@ Config.START_CATFRUIT = 5         -- how many of every Catfruit you start with
 Config.XP_REWARD_SCALE = 10       -- XP for winning a stage = the stage's XP value * this
 Config.CATFRUIT_DROPS = 2         -- Catfruit found after each win (biased to what your lineup needs)
 
--- Wallet ("Worker Cat") levels 1..8
+-- Wallet ("Worker Cat") levels 1..12
+-- Levels 1-8 are the original's. Levels 9-12 are extra: the wallet keeps growing to 6000 (enough for
+-- every Uber and Legend Rare), but the money speeds up by less each time.
 Config.WALLET = {
-	maxMoney   = { 500, 1000, 1500, 2000, 2500, 3000, 3500, 4000 },
-	perFrame   = { 0.9, 1.25, 1.6, 1.95, 2.3, 2.65, 3.0, 3.35 },
-	upgradeCost= { 100, 200, 300, 400, 500, 600, 700 },
+	maxMoney   = { 500, 1000, 1500, 2000, 2500, 3000, 3500, 4000, 4500, 5000, 5500, 6000 },
+	perFrame   = { 0.9, 1.25, 1.6, 1.95, 2.3, 2.65, 3.0, 3.35, 3.55, 3.72, 3.86, 3.97 },
+	upgradeCost= { 100, 200, 300, 400, 500, 600, 700, 900, 1100, 1300, 1500 },
 }
+-- no cat costs more than a fully upgraded wallet holds, so every Uber (and the few pricier
+-- Legend / Killer cats) can be deployed once the Worker Cat is maxed
+Config.MAX_DEPLOY_COST = Config.WALLET.maxMoney[#Config.WALLET.maxMoney]
 Config.KILL_MONEY_SCALE = 1.0     -- money gained = enemy money drop * this
 
 -- Cat Cannon

@@ -33,6 +33,19 @@ end
 -- rm = "key with the model data"
 local function resolve(key)
 	local e = lookup(key)
+	if not e then
+		-- a cat form without its own art (cNNN_F model / iNNN_F icon): use the nearest form that has it
+		local prefix, form = string.match(key, "^([ci]%d+_)(%d+)$")
+		if prefix then
+			form = tonumber(form)
+			for _, f in ipairs({ form - 1, form + 1, form - 2, form + 2, form - 3, form + 3 }) do
+				if f >= 1 and Index[prefix .. f] then
+					e = lookup(prefix .. f)
+					if e then break end
+				end
+			end
+		end
+	end
 	if not e or (e.r == nil and e.rm == nil) then return e end
 	local out = {}
 	for k, v in pairs(e) do out[k] = v end

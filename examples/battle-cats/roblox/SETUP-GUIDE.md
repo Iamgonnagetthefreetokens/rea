@@ -8,12 +8,15 @@ This guide takes you from nothing to playing the 2D Battle Cats game in Roblox. 
 - 772 cats, 902 stages, real cat and enemy animations, castles and backgrounds
 - abilities such as freeze, waves, crits and barriers, shown with the game's own effect animations
 - the real buttons and screens: battle buttons, Cat Cannon, Victory! / Defeat..., and the Upgrade screen with Catfruit Evolution
-- five modes:
+- seven modes:
   - **Story** (the real stages)
   - **Roguelike**: endless waves, Catfood, Gacha Balls and the real Rare Cat Capsules
   - **Cat vs Cat**: against another player online, or against the computer at 5 difficulty levels, with **8 game modes** such as **Gacha Battle** (10 capsule rolls each, then fight), Uber Fest, Mirror Match and Roulette
   - **Sandbox**: spawn any cat or any enemy on either side, with switches for free money, instant recharge and unbreakable bases
   - **Boss Rush**: the story's bosses back to back, at 4 difficulties
+  - **Endless Survival**: waves that keep getting tougher, with a boss every 5th wave. How long can you last?
+  - **Daily Challenge**: a different stage with a special twist every day, for bonus XP
+- a **Cat Guide** to browse all 772 cats, watch each form move, and read its stats and abilities
 
 **Time needed:** about 15 minutes (most of it is installing Roblox Studio).
 
@@ -30,11 +33,12 @@ This guide takes you from nothing to playing the 2D Battle Cats game in Roblox. 
 7. [Cat vs Cat mode (8 game modes, incl. Gacha Battle)](#7-cat-vs-cat-mode)
 8. [Sandbox mode](#8-sandbox-mode)
 9. [Boss Rush](#9-boss-rush)
-10. [Change settings (optional)](#10-change-settings-optional)
-11. [Put the game on Roblox so you can play it outside Studio](#11-put-the-game-on-roblox-so-you-can-play-it-outside-studio)
-12. [Arcade-screen mode (optional)](#12-arcade-screen-mode-optional)
-13. [Troubleshooting](#13-troubleshooting)
-14. [Glossary](#14-glossary)
+10. [Endless Survival, Daily Challenge and the Cat Guide](#10-endless-survival-daily-challenge-and-the-cat-guide)
+11. [Change settings (optional)](#11-change-settings-optional)
+12. [Put the game on Roblox so you can play it outside Studio](#12-put-the-game-on-roblox-so-you-can-play-it-outside-studio)
+13. [Arcade-screen mode (optional)](#13-arcade-screen-mode-optional)
+14. [Troubleshooting](#14-troubleshooting)
+15. [Glossary](#15-glossary)
 
 ---
 
@@ -106,6 +110,7 @@ To stop playing, click the red **■ Stop** button (or press **Shift + F5**).
 
 **How a battle works:**
 
+- Your money (top-right) goes up over time. The **Worker Cat** has **12 levels**: each one makes money come in faster and raises how much you can hold, from 500 at level 1 to **6,000 at level 12**. Above 4,000 each level adds a little less speed. At 6,000 you can afford **any** cat, including every Uber and Legend Rare.
 - Your money (top-right) goes up over time. Each cat costs money and has a recharge time; its picture is darker until it's ready, and a yellow bar under it fills while it recharges.
 - The buttons, numbers and battle effects are the real pictures and animations from the game: the hit sparks, critical hits, waves, surges, freeze / slow / weaken / curse icons, barriers, the souls that float up when a unit is defeated, the boss shockwave, and the Cat Cannon's beam and blasts.
 - The Cat Cannon button fills up with colour from the bottom as it charges, just like the original.
@@ -221,7 +226,7 @@ Both players need to be in the **same game server**.
 5. The match starts in both windows. The second player sees the field the other way round, so their own base is always on the right.
 6. To finish, click **Cleanup** (red button) in the Test tab.
 
-**In the published game (section 11):**
+**In the published game (section 12):**
 
 - You and a friend join the same server. The easiest way is to join from your friend's profile ("Join"), or start the game at the same time while the server has room.
 - Both of you click **CAT VS CAT**, pick the same game mode, and click **Find Opponent**.
@@ -276,7 +281,43 @@ The story's bosses, one after another.
 
 ---
 
-## 10. Change settings (optional)
+## 10. Endless Survival, Daily Challenge and the Cat Guide
+
+### Endless Survival
+
+1. On the title screen, click **ENDLESS**, then **Start Endless**.
+2. Enemies from the story come in **waves**. Every wave is a bit tougher than the last, and **every 5th wave has a boss**.
+3. Beat a whole wave to get a 3-second break. If a wave takes longer than **75 seconds**, the next wave joins in anyway.
+4. The enemy base can't be damaged. The run ends when **your** base falls.
+5. You get XP for every wave you cleared (400 x the wave number, so wave 10 alone is worth 4,000). Your best run is shown on the Endless screen.
+
+### Daily Challenge
+
+1. Click **DAILY CHALLENGE**. You'll see today's stage (from Empire of Cats or Stories of Legend) and today's **twist**, for example:
+
+| Twist | What changes | Reward |
+|---|---|---|
+| Glass Cannons | Everyone has a third of their health but hits twice as hard | 3x the stage's XP |
+| Payday | Money comes in twice as fast; you start with 1,500 | 3x |
+| Quick Draw | Cats recharge in half the time | 3x |
+| Cannon Fever | The Cat Cannon charges 3 times faster | 3x |
+| Big Spender | Your Worker Cat starts at level 8 | 3x |
+| Tough Crowd | Everyone has double health | 4x |
+| Shoestring | Money comes in 40 % slower | 5x |
+
+2. Click **Start Challenge**. Win once to collect the reward. You can replay it as often as you like, but the reward is once a day.
+3. Everyone gets the same challenge on the same day. It changes at midnight (UTC).
+
+### Cat Guide
+
+1. Click **CAT GUIDE**. On the left is every cat in the game. Use the colored buttons to show only one rarity (for example **Uber Rare**), or type in the search box.
+2. Click a cat to see it **walk and attack**, its stats at your current level, and its abilities in plain words (for example *Freeze vs Black (30 %, 3.0 s)*).
+3. Use the **Normal / Evolved / True / Ultra form** buttons to flip through its forms.
+4. **Put in Lineup slot** puts the cat straight into your lineup. **Upgrade / Evolve** opens its Upgrade screen.
+
+---
+
+## 11. Change settings (optional)
 
 You can tweak the game without coding. You only change a number or a word.
 
@@ -291,7 +332,7 @@ You can tweak the game without coding. You only change a number or a word.
 | `Config.CAT_BASE_HP = 8000` | Your base's health | `20000` makes it easier |
 | `Config.DEFAULT_CAT_LEVEL = 20` | Starting level for your cats | `30` |
 | `Config.CANNON_DAMAGE = 600` | Cat Cannon power | `2000` |
-| `Config.DISPLAY_MODE = "Screen"` | Full screen, or arcade machine | `"Arcade"` (see section 12) |
+| `Config.DISPLAY_MODE = "Screen"` | Full screen, or arcade machine | `"Arcade"` (see section 13) |
 | `Config.SHOW_ABILITY_TEXT = false` | Extra pop-up words for abilities (the real game has none) | `true` shows them |
 | `Config.START_XP = 3000000` | XP you start with for upgrading and evolving | `10000000` |
 | `Config.START_CATFRUIT = 5` | How many of every Catfruit you start with | `50` lets you evolve right away |
@@ -308,11 +349,11 @@ You can tweak the game without coding. You only change a number or a word.
 
 ---
 
-## 11. Put the game on Roblox so you can play it outside Studio
+## 12. Put the game on Roblox so you can play it outside Studio
 
 This step is optional. Playing inside Studio (section 4) always works and always shows the real art. You need it to play **Cat vs Cat online** with friends on their own computers.
 
-### 11a. Publish (keep it private)
+### 12a. Publish (keep it private)
 
 1. In Studio, click **File > Publish to Roblox**.
 2. Choose **Create new game…**, type a name (e.g. *My Battle Cats*), and click **Create**.
@@ -320,7 +361,7 @@ This step is optional. Playing inside Studio (section 4) always works and always
 
 > **Important:** The Battle Cats art belongs to PONOS (and PAC-MAN to Bandai Namco). Keep the game **private**, or share it only with friends, so it doesn't get taken down. New games start private, so just don't make it public.
 
-### 11b. Turn on the setting that shows the real art in a published game
+### 12b. Turn on the setting that shows the real art in a published game
 
 In a published game, Roblox only allows the "draw pictures from data" feature this game uses (called *EditableImage*) if two things are true:
 
@@ -337,7 +378,7 @@ In a published game, Roblox only allows the "draw pictures from data" feature th
 3. Turn on **"Allow Mesh / Image APIs"**.
 4. Click **Save**.
 
-### 11c. Play it
+### 12c. Play it
 
 Go to **create.roblox.com > Creations**, click your game, then click **Play**. As the owner, you can play your own private game.
 
@@ -347,11 +388,11 @@ For **Cat vs Cat online**, your friend joins your server (from your profile, cli
 
 ---
 
-## 12. Arcade-screen mode (optional)
+## 13. Arcade-screen mode (optional)
 
 Instead of filling your screen, the same 2D game can play on a big arcade machine screen inside a 3D room. The gameplay stays 2D; the camera just looks at the screen.
 
-1. Open **Config** (section 10).
+1. Open **Config** (section 11).
 2. Change `Config.DISPLAY_MODE = "Screen"` to `Config.DISPLAY_MODE = "Arcade"`. Keep the quote marks.
 3. Press **Play**.
 
@@ -359,7 +400,7 @@ To go back, change it to `"Screen"`.
 
 ---
 
-## 13. Troubleshooting
+## 14. Troubleshooting
 
 **Studio seems frozen when opening the file.**
 
@@ -371,7 +412,7 @@ To go back, change it to `"Screen"`.
 - **In Studio:** open **View > Output**. If you see a line starting with `[BattleCats] using placeholder art`, read the reason after it.
   - Usually Studio just needs restarting.
   - If the reason mentions *SpriteServer*, check that **ServerScriptService** in Explorer contains **SpriteServer** and a **SpriteData** folder. If they're missing, download the file again.
-- **In a published game:** you're missing step **11b**. You need both the ID verification and the "Allow Mesh / Image APIs" switch.
+- **In a published game:** you're missing step **12b**. You need both the ID verification and the "Allow Mesh / Image APIs" switch.
 
 **"Loading art…" never goes away.**
 
@@ -385,7 +426,7 @@ To go back, change it to `"Screen"`.
 **I can't evolve a cat.**
 
 - Evolved forms need **level 10**. True / Ultra forms need the level shown in the Catfruit Evolution window (often 30), the Catfruit, and the XP.
-- Win stages to earn XP and Catfruit, or raise `Config.START_XP` / `Config.START_CATFRUIT` (section 10).
+- Win stages to earn XP and Catfruit, or raise `Config.START_XP` / `Config.START_CATFRUIT` (section 11).
 - Some cats have no True Form, so the Evolve button disappears once they reach their last form.
 
 **"Find Opponent" keeps waiting.**
@@ -396,10 +437,6 @@ To go back, change it to `"Screen"`.
 **"Find Opponent" waits even though my friend also pressed it.**
 
 - You are matched only with someone who picked the **same game mode**. Both pick the same one (for example both **Classic**) and try again.
-
-**Some cats in the Gacha Battle reveal show only their name.**
-
-- A few collab cats have no deploy icon in the game files. They still fight normally.
 
 **I lose every Boss Rush.**
 
@@ -428,7 +465,7 @@ To go back, change it to `"Screen"`.
 
 ---
 
-## 14. Glossary
+## 15. Glossary
 
 - **Roblox Studio**: the free program for building Roblox games. It's where you open the file.
 - **`.rbxlx` file**: a Roblox game saved as a file on your computer.

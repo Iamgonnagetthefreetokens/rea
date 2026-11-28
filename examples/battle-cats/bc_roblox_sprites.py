@@ -50,8 +50,40 @@ CELL_EXP = {"cat": 0.0, "enemy": 0.25}
 PALETTE = 255      # colours per atlas (index 0 is transparent)
 
 
+def egg_art(uid: int, apk: pathlib.Path) -> int:
+    """Egg cats: unitbuy.csv column 62 is the egg picture of the 2nd form (img/m/NNN); the 1st form is egg 000."""
+    global _EGGS
+    if _EGGS is None:
+        _EGGS = {}
+        buy = apk / "DataLocal" / "unitbuy.csv"
+        if buy.exists():
+            for i, row in enumerate(buy.read_text("utf-8", "ignore").splitlines()):
+                f = row.split(",")
+                if len(f) > 62 and f[62].strip().lstrip("-").isdigit() and int(f[62]) > 0:
+                    _EGGS[i] = int(f[62])
+    return _EGGS.get(uid, 0)
+
+
+_EGGS = None
+
+
+def is_egg(uid: int, form: int, org: pathlib.Path) -> bool:
+    unit = org / "unit" / f"{uid:03d}"
+    return form < 2 and (unit / "s").is_dir() and not (unit / "f").is_dir()
+
+
+def egg_folder(uid: int, form: int, org: pathlib.Path, apk: pathlib.Path) -> tuple[pathlib.Path, str]:
+    egg = egg_art(uid, apk) if form == 1 else 0
+    if not (org / "img" / "m" / f"{egg:03d}" / f"{egg:03d}_m.imgcut").exists():
+        egg = 0
+    return org / "img" / "m" / f"{egg:03d}", f"{egg:03d}_m"
+
+
 def find_model(kind: str, uid: int, form: int, org: pathlib.Path, apk: pathlib.Path):
     """Return (folder, base name, search dir) for a unit model or None."""
+    if kind == "cat" and is_egg(uid, form, org):
+        folder, base = egg_folder(uid, form, org, apk)
+        return (folder, base) if (folder / f"{base}.mamodel").exists() else None
     if kind == "cat":
         base = f"{uid:03d}_{FORM_LETTERS[form]}"
         cands = [org / "unit" / f"{uid:03d}" / FORM_LETTERS[form]]
@@ -891,6 +923,13 @@ def build(a) -> None:
             if m:
                 jobs.append((f"c{cid}_{form + 1}", "model", (*m, "cat"), PNG_DIR))
             icon = a.org / "unit" / f"{cid:03d}" / FORM_LETTERS[form] / f"uni{cid:03d}_{FORM_LETTERS[form]}00.png"
+            if is_egg(cid, form, a.org):
+                folder, base = egg_folder(cid, form, a.org, a.apk)
+                icon = folder / f"uni{base}{form:02d}.png"
+                if not icon.exists():
+                    icon = folder / f"uni{base}00.png"
+            if not icon.exists():   # a few newer cats name it uniNNN_x.png
+                icon = icon.with_name(f"uni{cid:03d}_{FORM_LETTERS[form]}.png")
             if icon.exists():
                 jobs.append((f"i{cid}_{form + 1}", "icon", (icon,), PNG_DIR))
     for eid in sorted(enemies):

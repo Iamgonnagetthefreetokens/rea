@@ -148,7 +148,7 @@ function Battle.buildSlots(self, lineup)
 			slots[#slots + 1] = {
 				catId = entry[1], form = formIndex, level = level,
 				name = cat.n[formIndex] or cat.n[1] or ("Cat " .. entry[1]),
-				cost = f[7], recharge = recharge, cooldown = 0, stats = f,
+				cost = math.min(f[7], cfg.MAX_DEPLOY_COST or f[7]), recharge = recharge, cooldown = 0, stats = f,
 				mult = Battle.levelMultiplier(cat.g, level),
 			}
 		end

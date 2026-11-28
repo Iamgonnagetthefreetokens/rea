@@ -28,6 +28,7 @@ local Roguelike = require(BC:WaitForChild("Roguelike"))
 local Versus = require(BC:WaitForChild("Versus"))
 local VersusAI = require(BC:WaitForChild("VersusAI"))
 local VersusModes = require(BC:WaitForChild("VersusModes"))
+local Extras = require(BC:WaitForChild("Extras"))
 local DataFolder = BC:WaitForChild("Data")
 local Data = { Cats = require(DataFolder:WaitForChild("Cats")), Enemies = require(DataFolder:WaitForChild("Enemies")) }
 local Backgrounds = require(DataFolder:WaitForChild("Backgrounds"))
@@ -118,6 +119,7 @@ end
 local showTitle, showStageSelect, showLineup, startBattle, showUpgrade
 local showRoguelike, showGacha, showVersus
 local showSandbox, showBossRush, showPulls
+local showGuide, showEndless, showDaily
 
 ---------------------------------------------------------------- upgrade / evolve (the original's screen)
 showUpgrade = function(catId, back, lineupEntry, st)
@@ -166,12 +168,18 @@ showTitle = function()
 		BackgroundColor3 = Color3.fromRGB(190, 225, 255), Parent = root }, function() showVersus() end)
 	UI.button({ Text = "SANDBOX", Position = UDim2.new(0.635, 0, 0.6, 0), Size = UDim2.new(0.25, 0, 0.1, 0),
 		BackgroundColor3 = Color3.fromRGB(190, 255, 200), Parent = root }, function() showSandbox() end)
-	UI.button({ Text = "BOSS RUSH", Position = UDim2.new(0.245, 0, 0.73, 0), Size = UDim2.new(0.25, 0, 0.09, 0),
+	UI.button({ Text = "BOSS RUSH", Position = UDim2.new(0.115, 0, 0.72, 0), Size = UDim2.new(0.25, 0, 0.09, 0),
 		BackgroundColor3 = Color3.fromRGB(255, 170, 150), Parent = root }, function() showBossRush() end)
-	UI.button({ Text = "LINEUP", Position = UDim2.new(0.505, 0, 0.73, 0), Size = UDim2.new(0.25, 0, 0.09, 0),
+	UI.button({ Text = "ENDLESS", Position = UDim2.new(0.375, 0, 0.72, 0), Size = UDim2.new(0.25, 0, 0.09, 0),
+		BackgroundColor3 = Color3.fromRGB(150, 235, 190), Parent = root }, function() showEndless() end)
+	UI.button({ Text = "DAILY CHALLENGE", Position = UDim2.new(0.635, 0, 0.72, 0), Size = UDim2.new(0.25, 0, 0.09, 0),
+		BackgroundColor3 = Color3.fromRGB(240, 190, 255), Parent = root }, function() showDaily() end)
+	UI.button({ Text = "CAT GUIDE", Position = UDim2.new(0.245, 0, 0.83, 0), Size = UDim2.new(0.25, 0, 0.075, 0),
+		BackgroundColor3 = Color3.fromRGB(200, 225, 255), Parent = root }, function() showGuide() end)
+	UI.button({ Text = "LINEUP", Position = UDim2.new(0.505, 0, 0.83, 0), Size = UDim2.new(0.25, 0, 0.075, 0),
 		BackgroundColor3 = C.panel, Parent = root }, function() showLineup(showTitle) end)
 	UI.label({ Text = "Keys: 1-0 deploy  |  Q worker  |  E cannon  |  P pause",
-		Position = UDim2.new(0.2, 0, 0.88, 0), Size = UDim2.new(0.6, 0, 0.045, 0), Parent = root })
+		Position = UDim2.new(0.2, 0, 0.93, 0), Size = UDim2.new(0.6, 0, 0.04, 0), Parent = root })
 end
 
 ---------------------------------------------------------------- stage select
@@ -1986,6 +1994,357 @@ showBossRush = function()
 		UI.label({ Text = "+" .. UI.formatNumber(t.xp) .. " XP", Position = UDim2.new(0.77, 0, 0.3 + (i - 1) * 0.16, 0),
 			Size = UDim2.new(0.18, 0, 0.06, 0), TextColor3 = Color3.new(1, 1, 1), TextStrokeTransparency = 0.2, Parent = root })
 	end
+end
+
+---------------------------------------------------------------- cat guide (v7)
+local RARITY_NAMES = { [0] = "Normal", [1] = "Special", [2] = "Rare", [3] = "Super Rare", [4] = "Uber Rare", [5] = "Legend Rare" }
+local RARITY_COLORS = { [0] = Color3.fromRGB(235, 235, 235), [1] = Color3.fromRGB(255, 250, 200), [2] = Color3.fromRGB(205, 235, 255),
+	[3] = Color3.fromRGB(230, 205, 255), [4] = Color3.fromRGB(255, 215, 150), [5] = Color3.fromRGB(255, 180, 200) }
+local guideState = { rarity = -1, query = "", id = 0, form = 1 }
+
+showGuide = function()
+	setScreen()
+	make("Frame", { Size = UDim2.new(1, 0, 1, 0), BorderSizePixel = 0, BackgroundColor3 = Color3.new(1, 1, 1), Parent = root },
+		{ make("UIGradient", { Color = ColorSequence.new(Color3.fromRGB(200, 230, 255), Color3.fromRGB(120, 160, 220)), Rotation = 90 }) })
+	local total = 0
+	for _ in pairs(Data.Cats) do total = total + 1 end
+	UI.label({ Text = "CAT GUIDE  (" .. total .. " cats)", Position = UDim2.new(0.02, 0, 0.015, 0), Size = UDim2.new(0.36, 0, 0.07, 0),
+		TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.new(1, 1, 1), TextStrokeTransparency = 0, Parent = root })
+	UI.button({ Text = "Back", Position = UDim2.new(0.86, 0, 0.02, 0), Size = UDim2.new(0.12, 0, 0.065, 0),
+		BackgroundColor3 = C.panel, Parent = root }, showTitle)
+	local search = make("TextBox", { PlaceholderText = "Search (e.g. Bahamut, Kasa Jizo)", Text = guideState.query,
+		Font = UI.Font, TextScaled = true, ClearTextOnFocus = false, BackgroundColor3 = C.panel,
+		Position = UDim2.new(0.4, 0, 0.02, 0), Size = UDim2.new(0.44, 0, 0.065, 0), Parent = root }, { UI.corner(0.2), UI.stroke(2) })
+	-- rarity filter
+	local filterRow = make("Frame", { BackgroundTransparency = 1, Position = UDim2.new(0.02, 0, 0.1, 0), Size = UDim2.new(0.96, 0, 0.06, 0), Parent = root })
+	UI.list(filterRow, 0.006, true)
+	local listPanel = UI.panel({ Position = UDim2.new(0.02, 0, 0.18, 0), Size = UDim2.new(0.34, 0, 0.8, 0), Parent = root })
+	local list = UI.scroller({ Position = UDim2.new(0.02, 0, 0.01, 0), Size = UDim2.new(0.96, 0, 0.98, 0), Parent = listPanel })
+	UI.list(list, 0.004)
+	local detail = UI.panel({ Position = UDim2.new(0.38, 0, 0.18, 0), Size = UDim2.new(0.6, 0, 0.8, 0), Parent = root })
+
+	local ids = {}
+	for id in pairs(Data.Cats) do ids[#ids + 1] = id end
+	table.sort(ids)
+
+	local renderDetail, renderList, renderFilters
+	local token = {}
+	renderDetail = function()
+		UI.clear(detail)
+		local id = guideState.id
+		local cat = Data.Cats[id]
+		if not cat then
+			UI.label({ Text = "Pick a cat on the left", Position = UDim2.new(0.1, 0, 0.4, 0), Size = UDim2.new(0.8, 0, 0.1, 0), Parent = detail })
+			return
+		end
+		local form = math.min(guideState.form, #cat.f)
+		local f = cat.f[form]
+		UI.label({ Text = (cat.n[form] or cat.n[1]) .. "   #" .. id, Position = UDim2.new(0.03, 0, 0.02, 0), Size = UDim2.new(0.7, 0, 0.08, 0),
+			TextXAlignment = Enum.TextXAlignment.Left, Parent = detail })
+		UI.label({ Text = RARITY_NAMES[cat.r] or "", Position = UDim2.new(0.72, 0, 0.025, 0), Size = UDim2.new(0.25, 0, 0.06, 0),
+			TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = Color3.fromRGB(150, 90, 30), Parent = detail })
+		-- form tabs
+		local tabs = make("Frame", { BackgroundTransparency = 1, Position = UDim2.new(0.03, 0, 0.11, 0), Size = UDim2.new(0.94, 0, 0.065, 0), Parent = detail })
+		UI.list(tabs, 0.01, true)
+		local formWords = { "Normal", "Evolved", "True", "Ultra" }
+		for k = 1, #cat.f do
+			UI.button({ LayoutOrder = k, Size = UDim2.new(0.24, 0, 1, 0), Text = formWords[k] .. " form",
+				BackgroundColor3 = (k == form) and C.accent or C.panel, Parent = tabs },
+				function() guideState.form = k; renderDetail() end)
+		end
+		-- animated preview: walks twice, then attacks
+		local stageBox = make("Frame", { Position = UDim2.new(0.03, 0, 0.2, 0), Size = UDim2.new(0.45, 0, 0.5, 0), ClipsDescendants = true,
+			BackgroundColor3 = Color3.fromRGB(250, 238, 205), BorderSizePixel = 0, Parent = detail }, { UI.corner(0.04), UI.stroke(2) })
+		local loadingLabel = UI.label({ Text = "Loading...", Position = UDim2.new(0.1, 0, 0.4, 0), Size = UDim2.new(0.8, 0, 0.2, 0), Parent = stageBox })
+		local iconBox = make("ImageLabel", { BackgroundTransparency = 1, Position = UDim2.new(0.03, 0, 0.72, 0), Size = UDim2.new(0.2, 0, 0.13, 0), Parent = detail })
+		local mine = {}
+		token = mine
+		local key, ikey = "c" .. id .. "_" .. form, "i" .. id .. "_" .. form
+		task.spawn(function()
+			pcall(SpriteAtlas.load, { key, ikey })
+			if token ~= mine or not stageBox.Parent then return end
+			local icon = SpriteAtlas.get(ikey)
+			if icon then pcall(Sprites.image, iconBox, icon) end
+			local entry = SpriteAtlas.get(key)
+			if not (entry and entry.model) then
+				loadingLabel.Text = "(no art)"
+				return
+			end
+			loadingLabel:Destroy()
+			local seq, n = { 1, 1, 3 }, 0
+			local function loop(old)
+				if old then old:Destroy() end
+				if token ~= mine or not stageBox.Parent then return end
+				n = n + 1
+				playAnim(stageBox, key, loop, seq[(n - 1) % #seq + 1])
+			end
+			loop()
+		end)
+		-- stats at the cat's current level
+		local lv = UpgradeScreen.levelOf(state, Config, id)
+		local mult = Battle.levelMultiplier(cat.g, lv)
+		local rows = {
+			{ "Level", tostring(lv) },
+			{ "Health", UI.formatNumber(f[1] * mult) },
+			{ "Damage", UI.formatNumber(f[4] * mult) .. ((f[9] == 1) and "  (area)" or "  (single)") },
+			{ "Range", tostring(f[6]) },
+			{ "Speed", tostring(f[3]) },
+			{ "Cost", UI.formatNumber(math.min(f[7], Config.MAX_DEPLOY_COST or f[7])) .. " c" },
+			{ "Recharge", string.format("%.1f s", math.max(Config.RECHARGE_MIN, f[8] - Config.RECHARGE_REDUCTION) / Config.FPS) },
+			{ "Attack every", string.format("%.1f s", math.max(f[5], f[13] or 0) / Config.FPS) },
+			{ "Knockbacks", tostring(f[2]) },
+		}
+		for i, r in ipairs(rows) do
+			local y = 0.2 + (i - 1) * 0.055
+			UI.label({ Text = r[1], Position = UDim2.new(0.51, 0, y, 0), Size = UDim2.new(0.2, 0, 0.05, 0),
+				TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(110, 100, 90), Parent = detail })
+			UI.label({ Text = r[2], Position = UDim2.new(0.71, 0, y, 0), Size = UDim2.new(0.26, 0, 0.05, 0),
+				TextXAlignment = Enum.TextXAlignment.Right, Parent = detail })
+		end
+		local abilities = Extras.describe(f)
+		UI.label({ Text = (#abilities > 0) and table.concat(abilities, "  |  ") or "No special abilities",
+			Position = UDim2.new(0.25, 0, 0.71, 0), Size = UDim2.new(0.72, 0, 0.14, 0), TextWrapped = true,
+			TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextColor3 = Color3.fromRGB(60, 90, 140), Parent = detail })
+		UI.button({ Text = "Put in Lineup slot " .. (state.selectedSlot or 1), Position = UDim2.new(0.03, 0, 0.87, 0), Size = UDim2.new(0.45, 0, 0.1, 0),
+			Parent = detail }, function()
+				local slot = state.selectedSlot or 1
+				state.lineup[slot] = { id, math.min(form, UpgradeScreen.unlockedForm(state, cat, id)) }
+				state.selectedSlot = (slot % 10) + 1
+				renderDetail()
+			end)
+		UI.button({ Text = "Upgrade / Evolve", Position = UDim2.new(0.52, 0, 0.87, 0), Size = UDim2.new(0.45, 0, 0.1, 0),
+			BackgroundColor3 = C.panel, Parent = detail }, function() showUpgrade(id, showGuide) end)
+	end
+
+	renderList = function()
+		UI.clear(list)
+		local q = string.lower(search.Text)
+		local h = rowHeight(list, 12)
+		local shown = 0
+		for _, id in ipairs(ids) do
+			local cat = Data.Cats[id]
+			local ok = guideState.rarity < 0 or cat.r == guideState.rarity
+			if ok and q ~= "" then
+				ok = false
+				for _, n in ipairs(cat.n) do
+					if string.find(string.lower(n), q, 1, true) then ok = true; break end
+				end
+			end
+			if ok then
+				shown = shown + 1
+				UI.button({ LayoutOrder = shown, Size = UDim2.new(1, -12, 0, h), Text = "#" .. id .. "  " .. cat.n[1],
+					TextXAlignment = Enum.TextXAlignment.Left, Name = "GuideCat" .. id,
+					BackgroundColor3 = (id == guideState.id) and C.accent or (RARITY_COLORS[cat.r] or C.panel), Parent = list },
+					function() guideState.id = id; guideState.form = 1; renderList(); renderDetail() end)
+			end
+		end
+	end
+
+	renderFilters = function()
+		UI.clear(filterRow)
+		local opts = { { -1, "All cats" }, { 0, "Normal" }, { 1, "Special" }, { 2, "Rare" }, { 3, "Super Rare" }, { 4, "Uber Rare" }, { 5, "Legend Rare" } }
+		for i, o in ipairs(opts) do
+			UI.button({ LayoutOrder = i, Size = UDim2.new(0.137, 0, 1, 0), Text = o[2],
+				BackgroundColor3 = (guideState.rarity == o[1]) and C.accent or (RARITY_COLORS[o[1]] or C.panel), Parent = filterRow },
+				function() guideState.rarity = o[1]; renderFilters(); renderList() end)
+		end
+	end
+
+	search:GetPropertyChangedSignal("Text"):Connect(function() guideState.query = search.Text; renderList() end)
+	cleanup = function() token = {} end
+	renderFilters()
+	task.defer(function() renderList(); renderDetail() end)
+end
+
+---------------------------------------------------------------- endless survival (v7)
+local endlessPoolCache = nil
+local function endlessPool()
+	endlessPoolCache = endlessPoolCache or Extras.storyEnemies(Chapters, Data)
+	return endlessPoolCache
+end
+
+local function startEndless()
+	local pool = endlessPool()
+	local FPS = Config.FPS
+	-- plan the first waves now so their art loads with the battle; later ones load in the background
+	local plan, keys, seen = {}, {}, {}
+	local function planWave(w)
+		plan[w] = Extras.endlessWave(pool, w, math.random, FPS)
+		local new = {}
+		for _, s in ipairs(plan[w]) do
+			if not seen[s.id] then seen[s.id] = true; new[#new + 1] = "e" .. s.id end
+		end
+		return new
+	end
+	for w = 1, 20 do
+		for _, k in ipairs(planWave(w)) do keys[#keys + 1] = k end
+	end
+	local stage = { name = "Endless Survival", width = 4200, baseHp = 1000000, maxEnemies = 0,
+		bg = (pool[1] and pool[1].bg) or 0, castle = "ec000", xp = 0, energy = 0, e = {} }
+	local battle = Battle.new({ config = Config, data = Data, stage = stage, lineup = lineupOf(state),
+		rules = { protectEnemyBase = true, walletStart = 2, startMoney = 1000 } })
+	local en = { wave = 0, cleared = 0, alive = {}, queue = {}, t = 0, wait = 4 * FPS, left = 0, between = true }
+	local mode = { battle = battle, stage = stage, side = "cat", title = stage.name, extraKeys = keys, quit = function() showEndless() end }
+	local banner
+	local function setBanner(text) if banner then banner.Text = text end end
+	local function nextWave()
+		en.wave = en.wave + 1
+		en.between = false
+		en.left = Extras.ENDLESS_WAVE_TIME * FPS
+		if not plan[en.wave] then planWave(en.wave) end
+		for _, s in ipairs(plan[en.wave]) do
+			en.queue[#en.queue + 1] = { id = s.id, mag = s.mag, boss = s.boss, at = en.t + s.at }
+		end
+		-- look ahead: fetch the art of the waves after this one
+		local ahead = {}
+		for w = en.wave + 1, en.wave + 3 do
+			if not plan[w] then for _, k in ipairs(planWave(w)) do ahead[#ahead + 1] = k end end
+		end
+		if #ahead > 0 then task.spawn(function() pcall(SpriteAtlas.load, ahead) end) end
+		local hasBoss = false
+		for _, s in ipairs(plan[en.wave]) do if s.boss then hasBoss = true end end
+		setBanner("Wave " .. en.wave .. (hasBoss and "  -  BOSS WAVE!" or ""))
+	end
+	mode.onStep = function(b)
+		if b.result then return end
+		en.t = en.t + 1
+		local fieldEnemies = 0
+		local inField = {}
+		for _, u in ipairs(b.units) do
+			inField[u] = true
+			if u.side == "enemy" and u.state ~= "dead" then fieldEnemies = fieldEnemies + 1 end
+		end
+		for i = #en.queue, 1, -1 do
+			local s = en.queue[i]
+			if en.t >= s.at and fieldEnemies < 24 then
+				local u = b:spawnUnit({ kind = "enemy", id = s.id, mag = s.mag, boss = s.boss }, "enemy")
+				if u then en.alive[#en.alive + 1] = u; fieldEnemies = fieldEnemies + 1 end
+				table.remove(en.queue, i)
+			end
+		end
+		local alive = {}
+		for _, u in ipairs(en.alive) do
+			if inField[u] and u.state ~= "dead" then alive[#alive + 1] = u end
+		end
+		en.alive = alive
+		if en.between then
+			en.wait = en.wait - 1
+			if en.wait <= 0 then nextWave() end
+			return
+		end
+		if #en.queue == 0 and #alive == 0 then
+			en.cleared = en.wave
+			en.between = true
+			en.wait = 3 * FPS
+			setBanner("Wave " .. en.wave .. " cleared!  Next wave in 3 s")
+			return
+		end
+		en.left = en.left - 1
+		if en.left % FPS == 0 then
+			setBanner(string.format("Wave %d  -  %d enemies left  -  next wave in %d s", en.wave, #alive + #en.queue, en.left / FPS))
+		end
+		if en.left <= 0 then nextWave() end   -- too slow: the next wave joins the fight
+	end
+	mode.setup = function()
+		banner = UI.label({ Text = "Get ready! Wave 1 is coming...", AnchorPoint = Vector2.new(0.5, 0),
+			Position = UDim2.new(0.5, 0, 0.09, 0), Size = UDim2.new(0.6, 0, 0.055, 0), ZIndex = 60, Name = "EndlessBanner",
+			TextColor3 = Color3.fromRGB(200, 255, 220), TextStrokeTransparency = 0, Parent = root })
+	end
+	mode.onResult = function(ctx)
+		local cleared = en.cleared
+		local xp = Extras.endlessXp(cleared)
+		state.xp = state.xp + xp
+		local record = cleared > (state.endlessBest or 0)
+		state.endlessBest = math.max(state.endlessBest or 0, cleared)
+		textLine(ctx.box, "Survived " .. cleared .. " wave" .. (cleared == 1 and "" or "s") .. (record and "  -  NEW BEST!" or ""),
+			0.06, 0.22, 0.88, 0.14, record and Color3.fromRGB(255, 240, 150) or Color3.new(1, 1, 1))
+		textLine(ctx.box, "+" .. UI.formatNumber(xp) .. " XP     Best: " .. state.endlessBest .. " waves", 0.06, 0.38, 0.88, 0.1, Color3.fromRGB(255, 230, 120))
+		ctx.button("Play Again", 0.1, 0.53, 0.8, 0.18, function() startEndless() end)
+		ctx.button("Back", 0.1, 0.75, 0.8, 0.18, function() showEndless() end)
+	end
+	mode.endless = en
+	startBattle(nil, nil, nil, mode)
+end
+
+showEndless = function()
+	setScreen()
+	make("Frame", { Size = UDim2.new(1, 0, 1, 0), BorderSizePixel = 0, BackgroundColor3 = Color3.new(1, 1, 1), Parent = root },
+		{ make("UIGradient", { Color = ColorSequence.new(Color3.fromRGB(170, 240, 200), Color3.fromRGB(40, 120, 100)), Rotation = 90 }) })
+	UI.label({ Text = "ENDLESS SURVIVAL", Position = UDim2.new(0.02, 0, 0.02, 0), Size = UDim2.new(0.5, 0, 0.09, 0),
+		TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.new(1, 1, 1), TextStrokeTransparency = 0, Parent = root })
+	UI.button({ Text = "Back", Position = UDim2.new(0.86, 0, 0.025, 0), Size = UDim2.new(0.12, 0, 0.07, 0),
+		BackgroundColor3 = C.panel, Parent = root }, showTitle)
+	UI.button({ Text = "Lineup", Position = UDim2.new(0.72, 0, 0.025, 0), Size = UDim2.new(0.12, 0, 0.07, 0),
+		BackgroundColor3 = C.panel, Parent = root }, function() showLineup(showEndless) end)
+	UI.label({ Text = "Wave after wave of the story's enemies, a little tougher every time, with a boss every 5th wave. "
+		.. "Clear a wave to get a short break; take longer than " .. Extras.ENDLESS_WAVE_TIME .. " seconds and the next wave joins in. "
+		.. "How long can your base hold out?",
+		Position = UDim2.new(0.08, 0, 0.16, 0), Size = UDim2.new(0.84, 0, 0.2, 0), TextWrapped = true,
+		TextColor3 = Color3.new(1, 1, 1), TextStrokeTransparency = 0.2, Parent = root })
+	UI.label({ Text = "Best this session: " .. (state.endlessBest or 0) .. " waves     (XP: 400 x wave number for every wave cleared)",
+		Position = UDim2.new(0.1, 0, 0.42, 0), Size = UDim2.new(0.8, 0, 0.07, 0),
+		TextColor3 = Color3.fromRGB(255, 245, 170), TextStrokeTransparency = 0.2, Parent = root })
+	UI.button({ Text = "Start Endless", Position = UDim2.new(0.3, 0, 0.56, 0), Size = UDim2.new(0.4, 0, 0.15, 0),
+		BackgroundColor3 = Color3.fromRGB(150, 255, 190), Parent = root }, startEndless)
+end
+
+---------------------------------------------------------------- daily challenge (v7)
+local function dailyReward(d)
+	return math.floor((d.stage.xp or 100) * (Config.XP_REWARD_SCALE or 1) * d.xpMult)
+end
+
+local function startDaily()
+	local day = Extras.dayNumber()
+	local d = Extras.daily(Chapters, day)
+	local rules = {}
+	for k, v in pairs(d.twist.rules) do rules[k] = v end
+	local battle = Battle.new({ config = Config, data = Data, stage = d.stage, lineup = lineupOf(state), rules = rules })
+	local mode = { battle = battle, stage = d.stage, title = "Daily: " .. d.twist.name .. "  -  " .. d.stage.name, quit = function() showDaily() end }
+	mode.onResult = function(ctx)
+		if ctx.win and state.dailyDone ~= day then
+			local xp = dailyReward(d)
+			state.dailyDone = day
+			state.xp = state.xp + xp
+			state.dailyStreak = (state.dailyStreak or 0) + 1
+			textLine(ctx.box, "Daily Challenge complete!", 0.06, 0.22, 0.88, 0.14, Color3.fromRGB(255, 240, 150))
+			textLine(ctx.box, "+" .. UI.formatNumber(xp) .. " XP", 0.06, 0.38, 0.88, 0.1, Color3.fromRGB(255, 230, 120))
+		elseif ctx.win then
+			textLine(ctx.box, "Won again! (today's reward is already yours)", 0.06, 0.22, 0.88, 0.14)
+		else
+			textLine(ctx.box, "So close! Try a different lineup.", 0.06, 0.22, 0.88, 0.14, Color3.fromRGB(255, 200, 180))
+		end
+		ctx.button("Try Again", 0.1, 0.53, 0.8, 0.18, function() startDaily() end)
+		ctx.button("Back", 0.1, 0.75, 0.8, 0.18, function() showDaily() end)
+	end
+	startBattle(d.ci, d.mi, d.si, mode)
+end
+
+showDaily = function()
+	setScreen()
+	make("Frame", { Size = UDim2.new(1, 0, 1, 0), BorderSizePixel = 0, BackgroundColor3 = Color3.new(1, 1, 1), Parent = root },
+		{ make("UIGradient", { Color = ColorSequence.new(Color3.fromRGB(255, 230, 250), Color3.fromRGB(150, 90, 190)), Rotation = 90 }) })
+	local day = Extras.dayNumber()
+	local d = Extras.daily(Chapters, day)
+	UI.label({ Text = "DAILY CHALLENGE", Position = UDim2.new(0.02, 0, 0.02, 0), Size = UDim2.new(0.5, 0, 0.09, 0),
+		TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.new(1, 1, 1), TextStrokeTransparency = 0, Parent = root })
+	UI.button({ Text = "Back", Position = UDim2.new(0.86, 0, 0.025, 0), Size = UDim2.new(0.12, 0, 0.07, 0),
+		BackgroundColor3 = C.panel, Parent = root }, showTitle)
+	UI.button({ Text = "Lineup", Position = UDim2.new(0.72, 0, 0.025, 0), Size = UDim2.new(0.12, 0, 0.07, 0),
+		BackgroundColor3 = C.panel, Parent = root }, function() showLineup(showDaily) end)
+	UI.label({ Text = os.date("!%A %d %B %Y", day * 86400) .. "  -  a new challenge every day, the same for everyone",
+		Position = UDim2.new(0.08, 0, 0.14, 0), Size = UDim2.new(0.84, 0, 0.06, 0), TextColor3 = Color3.new(1, 1, 1), TextStrokeTransparency = 0.2, Parent = root })
+	local card = UI.panel({ Position = UDim2.new(0.15, 0, 0.24, 0), Size = UDim2.new(0.7, 0, 0.42, 0), Parent = root })
+	UI.label({ Text = d.chapter .. "  >  " .. d.map .. "  >  " .. d.stage.name, Position = UDim2.new(0.05, 0, 0.06, 0),
+		Size = UDim2.new(0.9, 0, 0.16, 0), Parent = card })
+	UI.label({ Text = "Twist: " .. d.twist.name, Position = UDim2.new(0.05, 0, 0.28, 0), Size = UDim2.new(0.9, 0, 0.18, 0),
+		TextColor3 = Color3.fromRGB(140, 60, 170), Parent = card })
+	UI.label({ Text = d.twist.desc, Position = UDim2.new(0.05, 0, 0.48, 0), Size = UDim2.new(0.9, 0, 0.16, 0), TextWrapped = true, Parent = card })
+	local done = state.dailyDone == day
+	UI.label({ Text = done and "Done for today! Come back tomorrow for a new one." or ("Reward: +" .. UI.formatNumber(dailyReward(d)) .. " XP  (" .. d.xpMult .. "x the stage's XP)"),
+		Position = UDim2.new(0.05, 0, 0.72, 0), Size = UDim2.new(0.9, 0, 0.16, 0),
+		TextColor3 = done and Color3.fromRGB(40, 150, 70) or Color3.fromRGB(190, 120, 20), Parent = card })
+	UI.button({ Text = done and "Play Again" or "Start Challenge", Position = UDim2.new(0.3, 0, 0.72, 0), Size = UDim2.new(0.4, 0, 0.14, 0),
+		BackgroundColor3 = Color3.fromRGB(240, 190, 255), Parent = root }, startDaily)
 end
 
 ---------------------------------------------------------------- cat vs cat

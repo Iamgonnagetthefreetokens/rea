@@ -47,6 +47,76 @@ ENEMY_TRAITS = {10: "red", 13: "floating", 14: "black", 15: "metal", 16: "traitl
 VOLC_ITV = 20
 
 
+# ---------------------------------------------------------------- cat forms that really exist
+def unit_has_model(cid: int, form: int, org: pathlib.Path, extracted: pathlib.Path) -> bool:
+    base = f"{cid:03d}_{FORM_LETTERS[form]}"
+    return any((d / f"{base}.imgcut").exists() for d in (org / "unit" / f"{cid:03d}" / FORM_LETTERS[form], extracted / "ImageDataLocal"))
+
+
+def egg_form(cid: int, form: int, org: pathlib.Path) -> bool:
+    """Egg cats: forms 1-2 are eggs (art in img/m/), only the hatched 3rd form has a unit model."""
+    return form < 2 and (org / "unit" / f"{cid:03d}" / "s").is_dir() and not (org / "unit" / f"{cid:03d}" / "f").is_dir()
+
+
+def _split_top(body: str) -> list[str]:
+    """Split the inside of a Lua table constructor at depth-0 commas (strings respected)."""
+    out, depth, cur, i, q = [], 0, [], 0, None
+    while i < len(body):
+        ch = body[i]
+        if q:
+            cur.append(ch)
+            if ch == "\\":
+                cur.append(body[i + 1]); i += 1
+            elif ch == q:
+                q = None
+        elif ch in "\"'":
+            q = ch; cur.append(ch)
+        elif ch == "{":
+            depth += 1; cur.append(ch)
+        elif ch == "}":
+            depth -= 1; cur.append(ch)
+        elif ch == "," and depth == 0:
+            out.append("".join(cur)); cur = []
+        else:
+            cur.append(ch)
+        i += 1
+    if cur:
+        out.append("".join(cur))
+    return out
+
+
+def prune_forms(org: pathlib.Path, extracted: pathlib.Path) -> None:
+    """Drop cat forms that have no art in the game (phantom true forms) from the generated Data/Cats."""
+    folder = DATA / "Cats"
+    dropped = 0
+    for part in sorted(folder.glob("Part*.lua")):
+        lines = part.read_text("utf-8").split("\n")
+        for li, line in enumerate(lines):
+            m = re.match(r"^\[(\d+)\]=\{(.*)\}(,?)$", line)
+            if not m:
+                continue
+            cid, fields, comma = int(m.group(1)), _split_top(m.group(2)), m.group(3)
+            kv = {f.split("=", 1)[0]: i for i, f in enumerate(fields)}
+            names = _split_top(fields[kv["n"]][3:-1])
+            forms = _split_top(fields[kv["f"]][3:-1])
+            keep = len(forms)
+            for form in range(1, len(forms)):
+                if not unit_has_model(cid, form, org, extracted) and not egg_form(cid, form, org):
+                    keep = form
+                    break
+            if keep < len(forms):
+                dropped += len(forms) - keep
+                fields[kv["n"]] = "n={" + ",".join(names[:keep]) + "}"
+                fields[kv["f"]] = "f={" + ",".join(forms[:keep]) + "}"
+                if keep < 3 and "tf" in kv:
+                    fields[kv["tf"]] = "tf=false"
+                if keep < 4 and "uf" in kv:
+                    fields[kv["uf"]] = "uf=false"
+                lines[li] = f"[{cid}]={{" + ",".join(fields) + "}" + comma
+        part.write_text("\n".join(lines), "utf-8")
+    print(f"dropped {dropped} cat forms that have no art")
+
+
 # ---------------------------------------------------------------- Lua output
 def lua(v) -> str:
     if v is None:
@@ -323,6 +393,10 @@ def build_data(extracted: pathlib.Path, db: pathlib.Path, org: pathlib.Path) -> 
             if not nm or len(s) < 23:
                 break
             letter = FORM_LETTERS[form]
+            # unitNNN.csv always has a 3rd line; it is only a real true form if the game has its model
+            # (otherwise it repeats the evolved form under the same name and has no art)
+            if form >= 1 and not unit_has_model(cid, form, org, extracted) and not egg_form(cid, form, org):
+                break
             al = anim_len(org / "unit" / f"{cid:03d}" / letter / f"{cid:03d}_{letter}02.maanim") or \
                 anim_len(extracted / "ImageDataLocal" / f"{cid:03d}_{letter}02.maanim")
             forms.append([s[0], s[1], s[2], s[3], s[4] * 2, s[5], int(s[6] * 1.5), s[7] * 2,
@@ -423,6 +497,8 @@ def build_place(out: pathlib.Path) -> None:
 def main() -> None:
     if len(sys.argv) >= 5 and sys.argv[1] == "data":
         build_data(pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3]), pathlib.Path(sys.argv[4]))
+    elif len(sys.argv) >= 4 and sys.argv[1] == "prune-forms":
+        prune_forms(pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3]))
     elif len(sys.argv) >= 2 and sys.argv[1] == "place":
         build_place(pathlib.Path(sys.argv[2]) if len(sys.argv) > 2 else ROBLOX / "BattleCats.rbxlx")
     else:
