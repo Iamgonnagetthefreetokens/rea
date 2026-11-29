@@ -81,6 +81,19 @@ Progression.BONDS = {
 
 -- rewards for finishing things (the server checks cooldowns / caps)
 Progression.FIRST_CLEAR = 3
+Progression.STORY_XP = 1.5           -- v11: story XP = stage XP x this (was half)
+-- v11: battle items, like the original's (bought with Cat Food, saved on the profile, used up when a
+-- story / event battle starts with them switched on)
+Progression.ITEMS = {
+	{ id = "rich", name = "Rich Cat", desc = "Start the battle with a full wallet and 2 Worker Cat levels", cost = 60 },
+	{ id = "sniper", name = "Sniper the Cat", desc = "Knocks back the enemy closest to your base every 4 s", cost = 60 },
+	{ id = "cpu", name = "Cat CPU", desc = "The computer plays the battle for you (Champion AI)", cost = 40 },
+	{ id = "jobs", name = "Cat Jobs", desc = "x1.5 XP from the battle", cost = 80 },
+}
+Progression.ITEM_BY_ID = {}
+for _, it in ipairs(Progression.ITEMS) do Progression.ITEM_BY_ID[it.id] = it end
+Progression.ITEM_MAX = 99
+Progression.START_ITEMS = { rich = 3, sniper = 3, cpu = 3, jobs = 2 }
 -- daily login (v9): day 1..7 of a streak, then it starts over; missing a day resets it
 Progression.LOGIN = {
 	{ food = 100 }, { food = 150 }, { food = 200, fruit = 1 }, { food = 250 }, { food = 300, tickets = 1 },
@@ -89,14 +102,16 @@ Progression.LOGIN = {
 Progression.REWARDS = {
 	-- story (v9): scales with the stage's own XP (food = 40 + xp/100, account XP = xp/2, both capped);
 	-- the first clear of a stage pays FIRST_CLEAR times the food, and finishing a map's last stage a Rare Ticket
-	story = { cooldown = 20, food = 80, xp = 3000, minFood = 50, maxFood = 300, minXp = 1000, maxXp = 12000 },
+	-- v11: story XP is the stage's own XP x STORY_XP (the original pays it in full and more with treasures),
+	-- so later chapters pay enough to level the cats they need
+	story = { cooldown = 20, food = 80, xp = 3000, minFood = 50, maxFood = 400, minXp = 2000, maxXp = 120000 },
 	vsai = { cooldown = 30 },        -- by AI level, see rewardFor
 	versus = { win = { food = 400, xp = 10000 }, draw = { food = 200, xp = 5000 }, lose = { food = 120, xp = 3000 } },
 	bossrush = { cooldown = 60 },
 	endless = { cooldown = 60 },
-	daily = { food = 500, tickets = 1, fruit = 1 },
+	daily = { food = 500, tickets = 1, fruit = 1, xp = 60000 },
 	login = {},                       -- see LOGIN
-	rogue = { cooldown = 120, food = 400, xp = 8000 },
+	rogue = { cooldown = 120, food = 400, xp = 30000 },
 	raid = { cooldown = 60 },
 	ranked = { cooldown = 25 },       -- ranked vs AI (v10): by AI level, see rewardFor; online ranked is paid by the server
 }
@@ -169,7 +184,8 @@ function Progression.new()
 	local p = { v = Progression.VERSION, food = S.food, tickets = S.tickets, xp = S.xp, cats = {}, fruit = {},
 		pity = { u = 0 }, teams = newTeams(), team = 1, claims = {}, daily = -1,
 		raid = { best = {}, done = {} }, stats = { pulls = 0, wins = 0, raids = 0 },
-		clears = {}, login = { day = -1, streak = 0 }, settings = {}, power = {} }
+		clears = {}, login = { day = -1, streak = 0 }, settings = {}, power = {}, items = {}, bests = {} }
+	for k, n in pairs(Progression.START_ITEMS) do p.items[k] = n end
 	for _, id in ipairs(S.cats) do
 		local cat = Data.Cats[id]
 		if cat then
@@ -239,6 +255,22 @@ function Progression.migrate(p)
 		p.rank.best = math.max(p.rank.elo, math.floor(tonumber(p.rank.best) or 0))
 	end
 	p.friends = type(p.friends) == "table" and p.friends or {}
+	-- v11: battle items, best scores of the score modes, saved custom stages / roguelike run
+	if type(p.items) ~= "table" then
+		p.items = {}
+		for k, n in pairs(Progression.START_ITEMS) do p.items[k] = n end
+	end
+	for k, v in pairs(p.items) do
+		if not Progression.ITEM_BY_ID[k] then p.items[k] = nil
+		else p.items[k] = math.max(0, math.min(Progression.ITEM_MAX, math.floor(tonumber(v) or 0))) end
+	end
+	p.jobs = math.max(0, math.min(3, math.floor(tonumber(p.jobs) or 0)))
+	p.bests = type(p.bests) == "table" and p.bests or {}
+	for k, v in pairs(p.bests) do
+		if type(k) ~= "string" or #k > 24 or type(v) ~= "number" then p.bests[k] = nil end
+	end
+	p.custom = Progression.cleanCustom(p.custom)
+	p.rogue = Progression.cleanRogue(p.rogue)
 	return p
 end
 
@@ -668,7 +700,7 @@ function Progression.storyReward(ci, mi, si, first)
 	if not st then return { food = R.food, xp = R.xp } end
 	local sxp = tonumber(st.xp) or 0
 	local r = { food = math.max(R.minFood, math.min(R.maxFood, 40 + math.floor(sxp / 100))),
-		xp = math.max(R.minXp, math.min(R.maxXp, math.floor(sxp / 2))) }
+		xp = math.max(R.minXp, math.min(R.maxXp, math.floor(sxp * Progression.STORY_XP))) }
 	if first then
 		r.food = r.food * Progression.FIRST_CLEAR
 		if math.floor(si) == #map.stages then r.tickets = 1 end
@@ -687,12 +719,12 @@ function Progression.rewardFor(p, kind, a, b, c, d)
 		return Progression.storyReward(a, b, c, k ~= nil and p.clears[k] == nil)
 	elseif kind == "vsai" then
 		local lv = math.max(1, math.min(5, math.floor(tonumber(a) or 1)))
-		if b == "win" then return { food = 60 * lv, xp = 2000 * lv } end
-		return { food = 15 * lv, xp = 500 * lv }
+		if b == "win" then return { food = 60 * lv, xp = 5000 * lv } end
+		return { food = 15 * lv, xp = 1200 * lv }
 	elseif kind == "bossrush" then
 		local tier = math.max(1, math.min(4, math.floor(tonumber(a) or 1)))
 		local cleared = math.max(0, math.min(12, math.floor(tonumber(b) or 0)))
-		local r = { food = 50 * tier * cleared, xp = 2500 * tier * cleared }
+		local r = { food = 50 * tier * cleared, xp = 6000 * tier * cleared }
 		if c == true then
 			r.food = r.food + ({ 300, 700, 1500, 2500 })[tier]
 			r.fruit = tier
@@ -700,18 +732,18 @@ function Progression.rewardFor(p, kind, a, b, c, d)
 		return r
 	elseif kind == "endless" then
 		local w = math.max(0, math.min(100, math.floor(tonumber(a) or 0)))
-		return { food = 15 * w, xp = 400 * w, fruit = (w >= 10) and 1 or 0 }
+		return { food = 15 * w, xp = 1500 * w, fruit = (w >= 10) and 1 or 0 }
 	elseif kind == "daily" then
 		local R = Progression.REWARDS.daily
-		return { food = R.food, tickets = R.tickets, fruit = R.fruit }
+		return { food = R.food, tickets = R.tickets, fruit = R.fruit, xp = R.xp }
 	elseif kind == "rogue" then
 		local R = Progression.REWARDS.rogue
 		return { food = R.food, xp = R.xp }
 	elseif kind == "ranked" then
 		local lv = math.max(1, math.min(#Progression.AI_ELO, math.floor(tonumber(a) or 1)))
-		if b == "win" then return { food = 80 * lv, xp = 2500 * lv } end
-		if b == "draw" then return { food = 40 * lv, xp = 1200 * lv } end
-		return { food = 20 * lv, xp = 600 * lv }
+		if b == "win" then return { food = 80 * lv, xp = 6000 * lv } end
+		if b == "draw" then return { food = 40 * lv, xp = 3000 * lv } end
+		return { food = 20 * lv, xp = 1500 * lv }
 	elseif kind == "raid" then
 		local tier = Progression.RAID_TIERS[math.floor(tonumber(a) or 0)]
 		if not tier then return nil, "tier" end
@@ -771,11 +803,19 @@ function Progression.claim(p, kind, now, day, rng, a, b, c, d)
 		local res = (b == "win" or b == "draw") and b or "lose"
 		eloDelta, elo = Progression.rankedApply(p, Progression.AI_ELO[lv], res, Progression.ELO_K_AI)
 	end
+	local jobs = false
 	if reward.xp and kind ~= "login" and kind ~= "daily" then
 		reward.xp = math.floor(reward.xp * Progression.power(p).xp)
+		-- Cat Jobs (item) switched on for this battle
+		if p.jobs and p.jobs > 0 then
+			p.jobs = p.jobs - 1
+			reward.xp = math.floor(reward.xp * 1.5)
+			jobs = true
+		end
 	end
 	local given = Progression.grant(p, reward, rng)
 	if firstClear then given.first = true end
+	if jobs then given.jobs = true end
 	if eloDelta then given.eloDelta, given.elo = eloDelta, elo end
 	return given
 end
@@ -859,6 +899,8 @@ Progression.POWER = {
 	{ id = "recharge", name = "Research", desc = "Cats recharge faster", cost = 1000, per = -0.01, icon = "R" },
 	{ id = "kill", name = "Accounting", desc = "More money for defeating enemies", cost = 800, per = 0.05, icon = "A" },
 	{ id = "study", name = "Study", desc = "More XP from battles", cost = 800, per = 0.03, icon = "S" },
+	-- v11: like the original's Into the Future treasures: Strong / Massive / Insane / Resistant / Tough get stronger
+	{ id = "trait", name = "Trait Training", desc = "Strong, Massive Damage and Resistant cats hit harder", cost = 1500, per = 1 / 29, icon = "X" },
 }
 Progression.POWER_BY_ID = {}
 for _, u in ipairs(Progression.POWER) do Progression.POWER_BY_ID[u.id] = u end
@@ -871,7 +913,7 @@ Progression.TREASURES = {
 	EoC = { name = "Empire of Cats", base = 0.50, cannon = 0.50, income = 0.15 },
 	RN = { name = "Stories of Legend", charge = 0.20, kill = 0.50, wallet = 0.10 },
 	RNA = { name = "Uncanny Legends", base = 0.25, recharge = 0.10 },
-	RND = { name = "Zero Legends", base = 0.25, cannon = 0.50 },
+	RND = { name = "Zero Legends", base = 0.25, cannon = 0.50, trait = 0.5 },
 	PAC = { name = "PAC-MAN Collab", income = 0.10, wallet = 0.10 },
 }
 
@@ -930,6 +972,7 @@ function Progression.powerValue(id, level, tb)
 	local u = Progression.POWER_BY_ID[id]
 	tb = tb or 0
 	if id == "base" then return math.floor((Config.CAT_BASE_HP + u.per * (level - 1)) * (1 + tb)) end
+	if id == "trait" then return math.min(1.5, (level - 1) / 29 + tb) end
 	local m = 1 + u.per * (level - 1)
 	if u.per < 0 then return math.max(0.3, m * (1 - tb)) end
 	return m * (1 + tb)
@@ -943,13 +986,152 @@ function Progression.power(p)
 	return {
 		catBaseHp = v("base"),
 		rules = { income = v("income"), wallet = v("wallet"), cannon = v("cannon"), charge = v("charge"),
-			recharge = v("recharge"), kill = v("kill") },
+			recharge = v("recharge"), kill = v("kill"), trait = Progression.traitValue(p) },
 		xp = v("study"),
 	}
 end
 
+-- Trait Training as Battle uses it: 0 (none) .. 1.5; level 30 = 1, Zero Legends treasures add up to 0.5
+function Progression.traitValue(p)
+	local tr = Progression.treasures(p)
+	return Progression.powerValue("trait", Progression.powerLevel(p, "trait"), tr.trait)
+end
+
+function Progression.traitText(t)
+	return string.format("Strong x%.2f  Massive x%.1f  Resist 1/%.1f", 1.5 + 0.3 * t, 3 + t, 1 / (0.25 - 0.05 * math.min(t, 1.5)))
+end
+
+---------------------------------------------------------------- battle items (v11)
+function Progression.itemCount(p, id) return (p.items and p.items[id]) or 0 end
+
+function Progression.buyItem(p, id, n)
+	local it = Progression.ITEM_BY_ID[tostring(id)]
+	n = math.max(1, math.min(10, math.floor(tonumber(n) or 1)))
+	if not it then return false, "item" end
+	local have = Progression.itemCount(p, it.id)
+	if have + n > Progression.ITEM_MAX then return false, "max" end
+	if p.food < it.cost * n then return false, "food" end
+	p.food = p.food - it.cost * n
+	p.items[it.id] = have + n
+	return true, have + n
+end
+
+-- use up the items switched on for a battle; returns the ones actually used { rich = true, ... }
+function Progression.useItems(p, list)
+	if type(list) ~= "table" then return false, "items" end
+	local used = {}
+	for _, id in ipairs(list) do
+		id = tostring(id)
+		if Progression.ITEM_BY_ID[id] and not used[id] and Progression.itemCount(p, id) > 0 then
+			p.items[id] = p.items[id] - 1
+			used[id] = true
+			if id == "jobs" then p.jobs = math.min(3, (p.jobs or 0) + 1) end
+		end
+	end
+	return true, used
+end
+
+---------------------------------------------------------------- saved extras (v11)
+-- best scores: endless waves, boss rush clears, roguelike floors... (only ever go up)
+function Progression.setBest(p, key, value)
+	if type(key) ~= "string" or #key > 24 then return false, "key" end
+	value = math.floor(tonumber(value) or 0)
+	if value < 0 or value > 1e9 then return false, "value" end
+	p.bests = p.bests or {}
+	if (p.bests[key] or -1) >= value then return true, p.bests[key] end
+	local n = 0
+	for _ in pairs(p.bests) do n = n + 1 end
+	if not p.bests[key] and n >= 40 then return false, "full" end
+	p.bests[key] = value
+	return true, value
+end
+
+Progression.CUSTOM_MAX = 12           -- saved custom stages
+-- a custom stage (Stage Maker) as saved: { n = name, bg, castle, hp, len, mag, lim, en = { {id, mag, first, gap, count, boss}, ... } }
+local function cleanStage(st)
+	if type(st) ~= "table" then return nil end
+	local out = { n = type(st.n) == "string" and st.n:sub(1, 24) or "My Stage" }
+	out.bg = math.max(0, math.min(9999, math.floor(tonumber(st.bg) or 0)))
+	out.castle = type(st.castle) == "string" and st.castle:match("^[%w]+$") and st.castle:sub(1, 8) or "ec000"
+	out.hp = math.max(1000, math.min(5000000, math.floor(tonumber(st.hp) or 60000)))
+	out.len = math.max(2400, math.min(6000, math.floor(tonumber(st.len) or 3600)))
+	out.lim = math.max(0, math.min(50, math.floor(tonumber(st.lim) or 20)))
+	out.en = {}
+	if type(st.en) == "table" then
+		for i = 1, math.min(10, #st.en) do
+			local e = st.en[i]
+			if type(e) == "table" then
+				local id = math.floor(tonumber(e[1]) or -1)
+				if Data and Data.Enemies and Data.Enemies[id] then
+					out.en[#out.en + 1] = { id, math.max(10, math.min(10000, math.floor(tonumber(e[2]) or 100))),
+						math.max(0, math.min(600, math.floor(tonumber(e[3]) or 0))), math.max(1, math.min(120, math.floor(tonumber(e[4]) or 10))),
+						math.max(0, math.min(99, math.floor(tonumber(e[5]) or 0))), e[6] == true }
+				end
+			end
+		end
+	end
+	return out
+end
+Progression.cleanStage = cleanStage
+
+function Progression.cleanCustom(c)
+	local out = {}
+	if type(c) == "table" then
+		for i = 1, math.min(Progression.CUSTOM_MAX, #c) do
+			local st = cleanStage(c[i])
+			if st then out[#out + 1] = st end
+		end
+	end
+	return out
+end
+
+function Progression.saveCustom(p, idx, st)
+	p.custom = p.custom or {}
+	idx = math.floor(tonumber(idx) or 0)
+	if st == nil then
+		if p.custom[idx] then table.remove(p.custom, idx) end
+		return true, #p.custom
+	end
+	st = cleanStage(st)
+	if not st then return false, "stage" end
+	if idx < 1 or idx > #p.custom then
+		if #p.custom >= Progression.CUSTOM_MAX then return false, "full" end
+		idx = #p.custom + 1
+	end
+	p.custom[idx] = st
+	return true, idx
+end
+
+-- the roguelike run in progress (so leaving the game doesn't lose it):
+-- { floor, lives, gold, cats = { {id, form, lv}, ... }, relics = { "key", ... }, seed, diff }
+function Progression.cleanRogue(r)
+	if type(r) ~= "table" then return nil end
+	local out = { floor = math.max(1, math.min(99, math.floor(tonumber(r.floor) or 1))),
+		lives = math.max(0, math.min(9, math.floor(tonumber(r.lives) or 0))),
+		gold = math.max(0, math.min(1e6, math.floor(tonumber(r.gold) or 0))),
+		seed = math.floor(tonumber(r.seed) or 0) % 2147483647,
+		diff = math.max(1, math.min(5, math.floor(tonumber(r.diff) or 1))), cats = {}, relics = {} }
+	if type(r.cats) == "table" then
+		for i = 1, math.min(10, #r.cats) do
+			local e = r.cats[i]
+			local id = type(e) == "table" and math.floor(tonumber(e[1]) or -1)
+			if id and Data and Data.Cats[id] then
+				out.cats[#out.cats + 1] = { id, math.max(1, math.min(4, math.floor(tonumber(e[2]) or 1))), math.max(1, math.min(130, math.floor(tonumber(e[3]) or 1))) }
+			end
+		end
+	end
+	if type(r.relics) == "table" then
+		for i = 1, math.min(30, #r.relics) do
+			if type(r.relics[i]) == "string" and #r.relics[i] <= 24 then out.relics[#out.relics + 1] = r.relics[i] end
+		end
+	end
+	if #out.cats == 0 then return nil end
+	return out
+end
+
 -- text for a Power Up value ("44,000 HP", "+25%", "-10%")
 function Progression.powerText(id, value)
+	if id == "trait" then return Progression.traitText(value) end
 	if id == "base" then
 		local s = tostring(math.floor(value))
 		local out = s:reverse():gsub("(%d%d%d)", "%1,"):reverse()
@@ -1022,6 +1204,17 @@ function Progression.act(p, action, now, rng, a, b, c, d)
 		return true, p.settings
 	elseif action == "powerUp" then
 		return Progression.powerUp(p, tostring(a))
+	elseif action == "buyItem" then
+		return Progression.buyItem(p, a, b)
+	elseif action == "useItems" then
+		return Progression.useItems(p, a)
+	elseif action == "best" then
+		return Progression.setBest(p, a, b)
+	elseif action == "saveStage" then
+		return Progression.saveCustom(p, a, b)
+	elseif action == "saveRogue" then
+		p.rogue = Progression.cleanRogue(a)
+		return true, p.rogue ~= nil
 	elseif action == "claim" then
 		local res, why = Progression.claim(p, a, now, day, rng, b, c, d)
 		return res ~= nil, res or why

@@ -98,7 +98,15 @@ function Battle.new(opts)
 	self.power = type(rules.power) == "table" and rules.power or {}
 	--[[ v11: Cat Combos (Combos.lua) for each side: opts.combos = { cat = fx, enemy = fx }, or rules.combos
 	  (Cat vs Cat sends them inside the rules so both players' games agree) ]]
-	local combos = opts.combos or rules.combos or {}
+	-- with Battle.Combos set (the game does it at start; tests don't), every battle works out both lineups' combos
+	local combos = opts.combos or rules.combos
+	self.comboList = { cat = {}, enemy = {} }
+	if not combos and Battle.Combos and not rules.noCombos then
+		self.comboList.cat = Battle.Combos.active(opts.lineup)
+		if opts.enemyLineup then self.comboList.enemy = Battle.Combos.active(opts.enemyLineup) end
+		combos = { cat = Battle.Combos.effects(self.comboList.cat), enemy = Battle.Combos.effects(self.comboList.enemy) }
+	end
+	combos = combos or {}
 	self.combo = { cat = combos.cat or {}, enemy = combos.enemy or {} }
 	local cfx, efx = self.combo.cat, self.combo.enemy
 	self.cannonFrames = math.max(1, math.floor(cfg.CANNON_CHARGE_FRAMES * (rules.cannonCharge or 1)))

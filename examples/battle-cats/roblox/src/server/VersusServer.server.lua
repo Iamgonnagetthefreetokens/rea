@@ -31,6 +31,9 @@ local Data = { Cats = require(DataFolder:WaitForChild("Cats")), Enemies = requir
 local Gacha = DataFolder:FindFirstChild("Gacha") and require(DataFolder.Gacha) or nil
 -- v8: team modes use the player's real team (their account profile), not a lineup the client sends
 local Profiles = require(script.Parent:WaitForChild("BattleCatsProfiles"))
+local Rng = require(BC:WaitForChild("Rng"))
+local Combos = require(BC:WaitForChild("Combos"))
+Battle.Combos = Battle.Combos or Combos.setup({ Data = Data, List = require(DataFolder:WaitForChild("Combos")) })
 local Progression = Profiles.Progression
 
 local remote = ReplicatedStorage:FindFirstChild(Versus.REMOTE)
@@ -91,7 +94,7 @@ local function finish(m, result, reason)
 end
 
 local function startMatch(a, b)
-	local seed = math.random(1, 2147483646)
+	local seed = Rng.seed()
 	-- the game mode decides the real lineups and rules (both players get the same result)
 	local mm = VersusModes.build(a.mode, seed, a.lineup, b.lineup, Data, Gacha, Config)
 	local battle = Versus.newBattle(Battle, Config, Data, seed, mm.cat, mm.enemy, mm.rules, mm.baseHp)

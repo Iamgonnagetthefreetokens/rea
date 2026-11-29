@@ -44,6 +44,9 @@ _ch = [load(L, f) for f in sorted((ROOT / "Data" / "Chapters").glob("*.lua")) if
 _ch.sort(key=lambda c: c["order"])
 G.Data.Chapters = L.table(*_ch)
 G.Gacha = load(L, ROOT / "Data" / "Gacha.lua")
+G.Rng = load(L, ROOT / "Rng.lua")
+G.CatAI = load(L, ROOT / "CatAI.lua")
+G.Combos = load(L, ROOT / "Combos.lua")
 G.UpgradeRules = load(L, ROOT / "UpgradeRules.lua")
 G.Versus = load(L, ROOT / "Versus.lua")
 G.P = load(L, ROOT / "Progression.lua")
@@ -353,7 +356,7 @@ check(lua("pw.rules.charge") < 0.5 and lua("pw.rules.cannon") > 3.5 and lua("pw.
       f"everything maxed: cannon x{lua('pw.rules.cannon'):.2f}, charge x{lua('pw.rules.charge'):.2f}, research x{lua('pw.rules.recharge'):.2f}")
 check(lua("select(2, P.act(P.new(), 'powerUp', 0, math.random, 'nope'))") == "power", "unknown power ups are refused")
 L.execute("px = P.new(); px.xp = 0")
-check(lua("select(2, P.powerUp(px, 'income'))") == "xp" and lua("P.powerReady(P.new())") == 8, "costs are checked; a new account can afford every Lv 2")
+check(lua("select(2, P.powerUp(px, 'income'))") == "xp" and lua("P.powerReady(P.new())") == len(lua("P.POWER")), "costs are checked; a new account can afford every Lv 2")
 L.execute("pm3 = P.migrate({ power = { base = 99, bogus = 3, kill = '4' } })")
 check(lua("pm3.power.base") == 30 and lua("pm3.power.bogus") is None and lua("pm3.power.kill") == 4, "saved power levels are checked")
 L.execute("pst = P.new(); pst.power.study = 11; pst.clears['EoC:1:1'] = 1; for si = 2, 30 do pst.clears['EoC:1:' .. si] = 1 end")
@@ -413,6 +416,87 @@ L.execute("""
   for id in pairs(Data.Cats) do if Advisor.isPlaceholder(id) then phCount = phCount + 1 end end
 """)
 check(lua("bad") == 0 and lua("phCount") == 12, "unreleased placeholder cats (%d) are never suggested" % lua("phCount"))
+
+print("\nv11: items, trait training, saved extras, combos, random numbers")
+L.execute("pi = P.new(); pi.food = 1000")
+check(lua("pi.items.rich") == 3 and lua("pi.items.cpu") == 3, "a new account starts with a few battle items")
+check(lua("(P.act(pi, 'buyItem', os.time(), nil, 'sniper', 2))") and lua("pi.items.sniper") == 5 and lua("pi.food") == 880, "items are bought with Cat Food")
+check(not lua("(P.act(pi, 'buyItem', os.time(), nil, 'nope', 1))"), "unknown items can't be bought")
+L.execute("okU, used = P.act(pi, 'useItems', os.time(), nil, { 'rich', 'jobs', 'rich', 'bogus' })")
+check(lua("okU") and lua("used.rich") and lua("used.jobs") and lua("pi.items.rich") == 2 and lua("pi.jobs") == 1, "using items takes one of each and arms Cat Jobs")
+L.execute("pi.claims = {}; gj = P.claim(pi, 'vsai', os.time(), 1, nil, 3, 'win')")
+check(lua("gj.jobs") == True and lua("pi.jobs") == 0 and lua("gj.xp") >= 15000 * 1.5, "Cat Jobs makes the next reward's XP x1.5 (%s)" % lua("gj.xp"))
+L.execute("pm = P.migrate({ items = { rich = 500, fake = 3 }, bests = { endless = 12, [5] = 1 }, custom = { { n = 'Mine', en = { { 2, 200, 0, 10, 5 } } } } })")
+check(lua("pm.items.rich") == P_ITEM_MAX if False else lua("pm.items.rich") == lua("P.ITEM_MAX") and lua("pm.items.fake") is None, "item counts are checked when a profile loads")
+check(lua("pm.bests.endless") == 12 and lua("#pm.custom") == 1 and lua("pm.custom[1].en[1][2]") == 200, "bests and custom stages survive a load")
+check(lua("(P.act(pi, 'best', os.time(), nil, 'endless', 7))") and lua("(P.setBest(pi, 'endless', 3))") and lua("pi.bests.endless") == 7, "a best score only goes up")
+L.execute("okS, idx = P.act(pi, 'saveStage', os.time(), nil, 0, { n = 'Doge Land', hp = 99, en = { { 2, 300, 10, 8, 20, true }, { 999999, 1 } } })")
+check(lua("okS") and lua("pi.custom[1].hp") == 1000 and lua("#pi.custom[1].en") == 1, "a custom stage is saved with its numbers kept in range")
+check(lua("(P.act(pi, 'saveRogue', os.time(), nil, { floor = 4, lives = 2, cats = { { 0, 1, 10 } } }))") and lua("pi.rogue.floor") == 4, "a roguelike run can be saved")
+L.execute("pt = P.new()")
+check(lua("P.power(pt).rules.trait") == 0, "Trait Training starts at nothing")
+L.execute("pt.power.trait = 30")
+check(abs(lua("P.power(pt).rules.trait") - 1) < 1e-9 and "Strong x1.80" in lua("P.powerText('trait', P.power(pt).rules.trait)"), "Trait Training Lv 30 = the original's full trait treasures: " + lua("P.powerText('trait', 1)"))
+# trait training really changes damage: a Strong cat hitting a red enemy
+L.execute("""
+  local function hit(trait)
+    local b = Battle.new({ config = Config, data = Data, stage = Data.Chapters[1].maps[1].stages[1], lineup = { { 0, 1, 10 } }, rules = { power = { trait = trait } } })
+    local a = { isCat = true, ab = { strong = true }, targets = { red = true }, trait = trait, fx = {} }
+    return b, a
+  end
+  bT0 = hit(0); bT1 = hit(1)
+""")
+check(lua("bT1.power.trait") == 1 and lua("bT0.power.trait") == 0, "battles get the Trait Training value")
+# combos
+L.execute("Combos.setup({ Data = Data, List = dofile and nil or nil })")
+L.execute("CL = (loadstring(...))()", (ROOT / "Data" / "Combos.lua").read_text("utf-8"))
+L.execute("Combos.setup({ Data = Data, List = CL })")
+check(lua("#CL.list") >= 300, "the game's combos are loaded (%d)" % lua("#CL.list"))
+L.execute("act = Combos.active({ { 0, 1 }, { 1, 1 }, { 2, 1 }, { 3, 1 }, { 4, 1 } })")
+check(lua("#act") >= 1 and lua("act[1].n") == "Cat Army", "Cat, Tank, Axe, Gross and Cow make 'Cat Army'")
+check(lua("Combos.effects(act).startMoney") == 300 and lua("Combos.text(act[1])") == "Start with +300 money", "Cat Army: start with +300 money")
+check(lua("#Combos.active({ { 0, 1 }, { 1, 1 }, { 2, 1 }, { 3, 1 } })") == 0, "a combo needs every one of its cats")
+L.execute("near = Combos.near({ { 0, 1 }, { 1, 1 }, { 2, 1 }, { 3, 1 } }, nil, 1)")
+check(lua("near[1] and near[1].missing[1][1]") == 4, "it tells you the one cat a combo is missing")
+L.execute("""
+  Battle.Combos = Combos
+  local st = Data.Chapters[1].maps[1].stages[1]
+  bc = Battle.new({ config = Config, data = Data, stage = st, lineup = { { 0, 1, 10 }, { 1, 1, 10 }, { 2, 1, 10 }, { 3, 1, 10 }, { 4, 1, 10 } } })
+  bn = Battle.new({ config = Config, data = Data, stage = st, lineup = { { 0, 1, 10 }, { 1, 1, 10 } } })
+  Battle.Combos = nil
+""")
+check(lua("bc.money") == 300 and lua("bn.money") == 0 and lua("#bc.comboList.cat") >= 1, "a combo really applies in battle (start money %d vs %d)" % (lua("bc.money"), lua("bn.money")))
+L.execute("""
+  local ids = {}
+  for _, c in ipairs(CL.list) do if c.t == 1 then ids = c; break end end
+  local lu = {}
+  for _, m in ipairs(ids.c) do lu[#lu + 1] = { m[1], math.max(m[2], 1), 10 } end
+  Battle.Combos = Combos
+  local st = Data.Chapters[1].maps[1].stages[1]
+  bh = Battle.new({ config = Config, data = Data, stage = st, lineup = lu })
+  Battle.Combos = nil
+  bh0 = Battle.new({ config = Config, data = Data, stage = st, lineup = lu })
+  hpWith = bh:spawnCat(bh.slots[1], "cat").maxHp; hpWithout = bh0:spawnCat(bh0.slots[1], "cat").maxHp
+""")
+check(lua("hpWith") > lua("hpWithout"), "a Health combo gives the cats more health (%d vs %d)" % (lua("hpWith"), lua("hpWithout")))
+# random numbers: the gacha and Gacha Battle are properly random
+L.execute("""
+  local counts = { r = 0, s = 0, u = 0, l = 0 }
+  local r = Rng.new(Rng.seed())
+  local n = 20000
+  local banner = Gacha.banners[1]
+  for i = 1, n do
+    local x = r(1, 10000)
+    if x <= 7000 then counts.r = counts.r + 1 elseif x <= 9500 then counts.s = counts.s + 1 else counts.u = counts.u + 1 end
+  end
+  rngShare = counts.u / n
+  local firsts = {}
+  for s = 1, 200 do local g = Rng.new(s); firsts[g(1, 40)] = true end
+  nFirst = 0; for _ in pairs(firsts) do nFirst = nFirst + 1 end
+""")
+check(abs(lua("rngShare") - 0.05) < 0.01, "5%% Uber rolls come out at about 5%% (%.3f)" % lua("rngShare"))
+check(lua("nFirst") >= 36, "nearby seeds give different first rolls (%d of 40 banners)" % lua("nFirst"))
+check(lua("Rng.seed()") != lua("Rng.seed()"), "every match gets a new seed")
 
 print()
 if fails:

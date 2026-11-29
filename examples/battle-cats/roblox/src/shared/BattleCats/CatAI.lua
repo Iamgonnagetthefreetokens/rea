@@ -35,12 +35,12 @@ local Rng = sibling("Rng")
 -- think = frames between decisions; mistake = chance to skip a decision; save = saves for its best cat;
 -- wallet = Worker Cat levels it aims for; cannon = uses the Cat Cannon; smart = reads threats / panics
 CatAI.LEVELS = {
-	{ name = "Kitten",    think = 36, mistake = 0.35, save = false, wallet = 2,  cannon = false, smart = false },
-	{ name = "Alley Cat", think = 22, mistake = 0.18, save = false, wallet = 4,  cannon = true,  smart = false },
-	{ name = "Fighter",   think = 13, mistake = 0.08, save = true,  wallet = 7,  cannon = true,  smart = true },
-	{ name = "Champion",  think = 7,  mistake = 0.03, save = true,  wallet = 10, cannon = true,  smart = true },
-	{ name = "Legend",    think = 4,  mistake = 0,    save = true,  wallet = 12, cannon = true,  smart = true },
-	{ name = "Mythic",    think = 2,  mistake = 0,    save = true,  wallet = 12, cannon = true,  smart = true },
+	{ name = "Kitten",    think = 36, mistake = 0.35, save = false, wallet = 2,  cannon = false, smart = false, saveWait = 900, saveCap = 1 },
+	{ name = "Alley Cat", think = 22, mistake = 0.18, save = false, wallet = 4,  cannon = true,  smart = false, saveWait = 900, saveCap = 1 },
+	{ name = "Fighter",   think = 13, mistake = 0.08, save = true,  wallet = 7,  cannon = true,  smart = true, saveWait = 900, saveCap = 1 },
+	{ name = "Champion",  think = 7,  mistake = 0.03, save = true,  wallet = 10, cannon = true,  smart = true, saveWait = 900, saveCap = 1 },
+	{ name = "Legend",    think = 4,  mistake = 0,    save = true,  wallet = 12, cannon = true,  smart = true, saveWait = 900, saveCap = 1 },
+	{ name = "Mythic",    think = 2,  mistake = 0,    save = true,  wallet = 12, cannon = true,  smart = true, saveWait = 900, saveCap = 1 },
 }
 
 -- shields = meat shields it keeps on the field; walletAdd = Worker Cat levels on top of its level's;
@@ -220,12 +220,12 @@ function CatAI:step()
 		end
 	end
 	local saving = false
-	if L.save and best and ctl.money < best.cost and not overflow then
+	if L.save and best and ctl.money < best.cost and not overflow and ctl.money < walletMax * L.saveCap then
 		local wait = (best.cost - ctl.money) / income
 		-- worth waiting for: much stronger than the next best thing, and not too long
 		local gap = second and best.value / math.max(1, second.value) or 2
 		-- (only with a front line to hold the enemy meanwhile, and nobody near the base)
-		saving = wait <= 900 and gap >= 1.4 and info.near == 0 and (info.mine >= 3 or info.foes == 0)
+		saving = wait <= L.saveWait and gap >= 1.4 and info.near == 0 and (info.mine >= 3 or info.foes == 0)
 	end
 
 	-- 4) meat shields while there are enemies (or to lead a push); fewer while saving up
@@ -346,7 +346,8 @@ function CatAI.lineup(Data, Gacha, spec)
 	for r = 0, (lvl >= 3) and 3 or 0 do
 		for _, id in ipairs(P[r]) do
 			local st = stats(id)
-			if st and st[7] <= 300 and st[1] > 0 then cheap[#cheap + 1] = id end
+			-- (a shield has to come back quickly: long recharges make useless walls)
+			if st and st[7] <= 300 and st[1] > 0 and (st[8] or 0) <= 500 then cheap[#cheap + 1] = id end
 		end
 	end
 	Rng.shuffle(cheap, rng)
@@ -360,6 +361,12 @@ function CatAI.lineup(Data, Gacha, spec)
 	for k = 1, math.min(#cheap, shieldCount + 3) do top[k] = cheap[k] end
 	Rng.shuffle(top, rng)
 	for k = 1, math.min(shieldCount, #top) do add(top[k]) end
+	-- what a deck needs besides shields: no near-useless cats, a few quick cats, not too many slow ones
+	local long, quick = 0, 0
+	local function junk(st)
+		local dps = (st[4] or 0) * 30 / math.max(st[5] or 30, 10)
+		return (st[4] or 0) < 30 or dps * 40 < (st[1] or 0) * 0.05 and (st[4] or 0) < 300
+	end
 	-- attackers by rarity weight
 	local weights, total = {}, 0
 	for r = 0, 5 do
@@ -380,7 +387,17 @@ function CatAI.lineup(Data, Gacha, spec)
 		local ok = st ~= nil
 		if ok and (spec.style == "swarm" or spec.style == "rusher") and st[7] > 2400 and guard < 300 then ok = false end
 		if ok and spec.style == "artillery" and st[6] < 350 and guard < 250 and rng(1, 3) > 1 then ok = false end
-		if ok then add(id) end
+		if ok and guard < 350 then
+			local slow = (st[8] or 0) > 3000
+			local isQuick = (st[8] or 0) <= 1500 and st[7] <= 1500
+			if junk(st) then ok = false
+			elseif slow and long >= 3 then ok = false
+			elseif #out >= 8 and quick < 2 and not isQuick then ok = false end
+		end
+		if ok and add(id) then
+			if (st[8] or 0) > 3000 then long = long + 1 end
+			if (st[8] or 0) <= 1500 and st[7] <= 1500 then quick = quick + 1 end
+		end
 	end
 	return out
 end

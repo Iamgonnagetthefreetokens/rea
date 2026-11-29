@@ -35,6 +35,10 @@ local Data = { Cats = require(DataFolder:WaitForChild("Cats")), Enemies = requir
 	Chapters = require(DataFolder:WaitForChild("Chapters")) }   -- story rewards follow each stage's XP
 local Gacha = DataFolder:FindFirstChild("Gacha") and require(DataFolder.Gacha) or { rates = { normal = { r = 7000, s = 2500, u = 500, l = 0 } }, banners = {} }
 Progression.setup({ Data = Data, Config = Config, Gacha = Gacha, Battle = Battle, Rules = UpgradeRules })
+local Rng = require(BC:WaitForChild("Rng"))
+-- v11: Cat Combos in every battle (both server scripts share these modules)
+local Combos = require(BC:WaitForChild("Combos"))
+Battle.Combos = Combos.setup({ Data = Data, List = require(DataFolder:WaitForChild("Combos")) })
 
 local Profiles = {}
 Profiles.Progression = Progression
@@ -246,7 +250,7 @@ local function handle(player, action, a, b, c, d)
 		return { ok = true, result = leaderboard(), profile = p }
 	end
 	if type(action) ~= "string" then return { ok = false, result = "action" } end
-	local ok, result = Progression.act(p, action, os.time(), math.random, a, b, c, d)
+	local ok, result = Progression.act(p, action, os.time(), Rng.fresh(), a, b, c, d)
 	if ok then
 		e.dirty = true
 		if action == "claim" and a == "ranked" then pushRank(player, p) end

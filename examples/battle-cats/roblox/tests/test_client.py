@@ -149,17 +149,22 @@ def main() -> int:
     M.runTasks(0)
     say("title buttons: " .. #M.buttons(gui))
 
-    -- lineup editor: search, assign to slots, cycle form, change level
+    -- lineup editor (v11: your saved active team - only cats you own): search, assign, cycle form, combos
     one("LINEUP")
     local search = M.findAll(gui, function(c) return c.ClassName == "TextBox" end)[1]
     search.Text = "Bahamut"
-    local results = M.findAll(gui, function(c) return c.ClassName == "TextButton" and string.find(M.textOf(c), "Bahamut", 1, true) end)
-    say("search 'Bahamut' -> " .. #results .. " cats, first: " .. M.textOf(results[1]))
+    local unowned = #M.findAll(gui, function(c) return c.ClassName == "TextButton" and string.find(M.textOf(c), "Bahamut", 1, true) end)
+    search.Text = "Tank"
+    local results = M.findAll(gui, function(c) return c.ClassName == "TextButton" and string.find(M.textOf(c), "Tank Cat", 1, true) and string.find(M.textOf(c), "HP", 1, true) end)
+    say("team editor: 'Bahamut' (not owned) -> " .. unowned .. " cats, 'Tank' -> " .. #results)
+    M.teamOwnedOnly = unowned == 0 and #results >= 1
     M.click(results[1])
-    search.Text = "PAC-MAN"
-    M.click(M.findAll(gui, function(c) return c.ClassName == "TextButton" and M.textOf(c):sub(1, 10) == "PAC-MAN | " end)[1])
     one("Form N >")
-    one("+"); one("+")
+    one("Combos"); frames(1)
+    local comboRows = #M.findAll(gui, function(c) return c.ClassName == "TextLabel" and c.Text and string.find(c.Text, "Cat Combos:", 1, true) end)
+    say("combos window: " .. comboRows)
+    M.combosWindow = comboRows == 1
+    one("Close")
     -- the Upgrade / Catfruit Evolution screen for the selected slot's cat
     one("Upgrade / Evolve"); frames(5)
     say(string.format("upgrade screen: upgrade=%d evolve=%d back=%d", #M.buttons(gui, "Upgrade"), #M.buttons(gui, "Evolve"), #M.buttons(gui, "Back")))
@@ -223,7 +228,7 @@ def main() -> int:
     say(string.format("battle ended after %d renders, victory=%s, next=%d", t, tostring(victory), #M.buttons(gui, "Next Stage")))
     if #M.buttons(gui, "Next Stage") > 0 then one("Next Stage"); frames(200, 1/30); say("next stage running") end
     one("Pause"); one("Quit")
-    say("back on stage select: " .. tostring(#M.buttons(gui, "Lineup (Lv") > 0))
+    say("back on stage select: " .. tostring(#M.buttons(gui, "Team: ") > 0))
 
     -- a hard stage, lose it quickly
     one("Uncanny Legends")
@@ -557,7 +562,7 @@ def main() -> int:
     one("Use as Lineup"); frames(1)
     one("Showing: all cats"); frames(2)
     local mineWhys = #M.findAll(gui, function(c) return c.Name == "Why" end)
-    one("Save as active team"); M.runTasks(0)
+    one("Use as Lineup"); M.runTasks(0)
     local saved = #prof().teams[prof().team].slots
     say("team tips: '" .. summary .. "', " .. whys .. " cats (any) / " .. mineWhys .. " (mine), saved team of " .. saved)
     M.tips10 = summary:find("Mostly") ~= nil and whys == 10 and mineWhys >= 9 and saved == mineWhys
@@ -650,7 +655,8 @@ def main() -> int:
                        ("power10", "Power Up did not raise the base's health in battle"), ("tips10", "Team Tips did not work"),
                        ("rankedAI", "ranked vs the computer did not work"), ("leaderboard", "the leaderboard did not show the player"),
                        ("rankedOnline", "online ranked did not work"), ("status10", "the Cat vs Cat queue info did not show"),
-                       ("room10", "the private room did not work"), ("meta10", "Meta Team did not work")):
+                       ("room10", "the private room did not work"), ("meta10", "Meta Team did not work"),
+                       ("teamOwnedOnly", "the team editor offered cats you don't own"), ("combosWindow", "the Cat Combos window did not open")):
         if not M[flag]:
             print("FAIL:", what)
             return 1

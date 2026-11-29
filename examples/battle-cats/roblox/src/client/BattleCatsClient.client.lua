@@ -33,6 +33,9 @@ local UpgradeRules = require(BC:WaitForChild("UpgradeRules"))
 local Progression = require(BC:WaitForChild("Progression"))
 local Raid = require(BC:WaitForChild("Raid"))
 local Advisor = require(BC:WaitForChild("Advisor"))
+local Rng = require(BC:WaitForChild("Rng"))
+local CatAI = require(BC:WaitForChild("CatAI"))
+local Combos = require(BC:WaitForChild("Combos"))
 local DataFolder = BC:WaitForChild("Data")
 local Data = { Cats = require(DataFolder:WaitForChild("Cats")), Enemies = require(DataFolder:WaitForChild("Enemies")) }
 local Backgrounds = require(DataFolder:WaitForChild("Backgrounds"))
@@ -43,6 +46,9 @@ local Gacha = DataFolder:FindFirstChild("Gacha") and require(DataFolder.Gacha) o
 Data.Chapters = Chapters
 Progression.setup({ Data = Data, Config = Config, Gacha = Gacha, Battle = Battle, Rules = UpgradeRules })
 Advisor.setup({ Data = Data, Progression = Progression })
+-- v11: the original's Cat Combos, worked out by Battle for every lineup
+Battle.Combos = Combos.setup({ Data = Data, List = require(DataFolder:WaitForChild("Combos")) })
+Advisor.Combos = Battle.Combos
 
 local make, C = UI.make, UI.Colors
 local player = Players.LocalPlayer
@@ -191,7 +197,7 @@ local function serverCall(action, ...)
 	account.profile = account.profile or Progression.new()
 	if action == "get" then return true end
 	if action == "community" then return false, "offline" end
-	return Progression.act(account.profile, action, os.time(), math.random, unpack(args, 1, n))
+	return Progression.act(account.profile, action, os.time(), Rng.fresh(), unpack(args, 1, n))
 end
 
 -- v9: a toast when an upgrade or team change lifts your Team Rank
@@ -349,6 +355,14 @@ local function saveTeam(st)
 	return serverCall("setTeam", st.teamIndex, slots)
 end
 
+-- v11: Story, Endless, Daily and Cat vs Cat use your ACTIVE TEAM (your own cats at their real levels,
+-- forms and stars, saved on your profile) - this edits it and saves it when you leave
+local function editActiveTeam(back)
+	local p = profile()
+	local st = teamView(p.team)
+	showLineup(function() saveTeam(st); (back or showTitle)() end, st, Progression.ownedSet(p))
+end
+
 
 ---------------------------------------------------------------- upgrade / evolve (the original's screen)
 showUpgrade = function(catId, back, lineupEntry, st)
@@ -472,7 +486,7 @@ showTitle = function()
 		{ "MY CATS & TEAMS", Color3.fromRGB(150, 230, 220), function() showTeams(showTitle) end, "Your cats, stars, ascension and the 3 teams you build" },
 		{ "POWER UP", Color3.fromRGB(210, 190, 255), function() showPowerUp(showTitle) end, "Spend XP on your base's health, the Cat Cannon and the Worker Cat" },
 		{ "RANKED", Color3.fromRGB(255, 205, 130), function() showRanked(showTitle) end, "Climb the Cat vs Cat ladder - online or vs the computer" },
-		{ "LINEUP", C.panel, function() showLineup(showTitle) end, "The 10 cats you take into Story, Endless and Daily" },
+		{ "LINEUP", C.panel, function() editActiveTeam(showTitle) end, "Your active team: the 10 cats you take into Story, Endless, Daily and Cat vs Cat" },
 		{ "MY PROFILE", Color3.fromRGB(255, 225, 200), function() showProfile(showTitle) end, "Collection, records and stats" },
 	}
 	local badges = {
@@ -656,16 +670,41 @@ showStageSelect = function()
 		BackgroundColor3 = Color3.fromRGB(210, 190, 255), Parent = root }, function() showPowerUp(showStageSelect) end)
 	tip(powerBtn, "Your base has " .. UI.formatNumber(pw.catBaseHp) .. " HP - spend XP to make it (and the Cat Cannon, Worker Cat...) stronger")
 	if Progression.powerReady(p) > 0 then UI.badge(powerBtn, tostring(Progression.powerReady(p)), C.green) end
-	local lineupBtn = UI.button({ Text = "Lineup (Lv " .. state.level .. ")", Position = UDim2.new(0.66, 0, 0.025, 0),
-		Size = UDim2.new(0.17, 0, 0.07, 0), Parent = root }, function() showLineup(showStageSelect) end)
-	tip(lineupBtn, "Pick the 10 cats you take into Story battles")
+	local lineupBtn = UI.button({ Text = "Team: " .. ((p.teams[p.team] and p.teams[p.team].name) or "Team"), Name = "Lineup", Position = UDim2.new(0.66, 0, 0.025, 0),
+		Size = UDim2.new(0.17, 0, 0.07, 0), Parent = root }, function() editActiveTeam(showStageSelect) end)
+	tip(lineupBtn, "Your active team (your cats at their real levels) - pick the 10 cats you take into battle")
 	UI.button({ Text = "Back", Position = UDim2.new(0.84, 0, 0.025, 0), Size = UDim2.new(0.14, 0, 0.07, 0),
 		BackgroundColor3 = C.panel, Parent = root }, showTitle)
 
 	local tabs = make("Frame", { BackgroundTransparency = 1, Position = UDim2.new(0.02, 0, 0.115, 0), Size = UDim2.new(0.96, 0, 0.075, 0), Parent = root })
 	UI.list(tabs, 0.01, true)
-	local mapsPanel = UI.panel({ Position = UDim2.new(0.02, 0, 0.215, 0), Size = UDim2.new(0.34, 0, 0.7, 0), Parent = root })
-	local stagesPanel = UI.panel({ Position = UDim2.new(0.38, 0, 0.215, 0), Size = UDim2.new(0.6, 0, 0.7, 0), Parent = root })
+	local mapsPanel = UI.panel({ Position = UDim2.new(0.02, 0, 0.215, 0), Size = UDim2.new(0.34, 0, 0.635, 0), Parent = root })
+	local stagesPanel = UI.panel({ Position = UDim2.new(0.38, 0, 0.215, 0), Size = UDim2.new(0.6, 0, 0.635, 0), Parent = root })
+	-- v11: battle items (like the original's): switch them on for your next story battle; they are used up when it starts
+	state.items = state.items or {}
+	UI.label({ Text = "Items", Position = UDim2.new(0.02, 0, 0.865, 0), Size = UDim2.new(0.06, 0, 0.06, 0), Parent = root })
+	for i, it in ipairs(Progression.ITEMS) do
+		local x = 0.085 + (i - 1) * 0.2275
+		local n = Progression.itemCount(p, it.id)
+		if n <= 0 then state.items[it.id] = nil end
+		local on = state.items[it.id] == true
+		local t = UI.button({ Text = it.name .. " x" .. n .. (on and ": ON" or ""), Name = "Item_" .. it.id,
+			Position = UDim2.new(x, 0, 0.865, 0), Size = UDim2.new(0.165, 0, 0.06, 0),
+			BackgroundColor3 = on and Color3.fromRGB(150, 230, 150) or (n > 0 and C.panel or Color3.fromRGB(215, 215, 215)), Parent = root }, function()
+				if n <= 0 then toast("You have no " .. it.name .. " - press Buy (" .. it.cost .. " Cat Food)", C.red); return end
+				state.items[it.id] = not on or nil
+				showStageSelect()
+			end)
+		tip(t, it.desc .. ". Switch it on, then start a story stage.")
+		UI.button({ Text = "Buy", Name = "Buy_" .. it.id, Position = UDim2.new(x + 0.168, 0, 0.865, 0), Size = UDim2.new(0.052, 0, 0.06, 0),
+			BackgroundColor3 = C.accent, Parent = root }, function()
+				confirmSpend("Buy 1 " .. it.name .. " for " .. it.cost .. " Cat Food?", "Buy", function()
+					local ok, why = serverCall("buyItem", it.id, 1)
+					if ok then toast(it.name .. " x" .. tostring(why), C.green) else toast((why == "food") and "Not enough Cat Food" or "Can't buy that now", C.red) end
+					showStageSelect()
+				end)
+			end)
+	end
 	local maps = UI.scroller({ Position = UDim2.new(0.03, 0, 0.02, 0), Size = UDim2.new(0.94, 0, 0.96, 0), Parent = mapsPanel })
 	local stages = UI.scroller({ Position = UDim2.new(0.02, 0, 0.02, 0), Size = UDim2.new(0.96, 0, 0.96, 0), Parent = stagesPanel })
 	make("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder, Parent = maps })
@@ -762,6 +801,47 @@ showStageSelect = function()
 	task.defer(function() renderMaps(); renderStages() end)
 end
 
+---------------------------------------------------------------- cat combos (v11)
+-- a window over the current screen: the combos a lineup has, and the ones it is one cat away from
+local function showCombos(lineup, owned)
+	local old = root:FindFirstChild("ComboPopup")
+	if old then old:Destroy() end
+	local shade = make("TextButton", { Name = "ComboPopup", Text = "", AutoButtonColor = false, Size = UDim2.new(1, 0, 1, 0),
+		BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0.45, BorderSizePixel = 0, ZIndex = 400, Parent = root })
+	local box = UI.panel({ AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0), Size = UDim2.new(0.8, 0, 0.82, 0), ZIndex = 401, Parent = shade })
+	local active = Combos.active(lineup)
+	local fx = Combos.effects(active)
+	UI.label({ Text = "Cat Combos: " .. #active .. " active", Position = UDim2.new(0.03, 0, 0.02, 0), Size = UDim2.new(0.6, 0, 0.08, 0),
+		TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 402, Parent = box })
+	UI.button({ Text = "Close", Position = UDim2.new(0.8, 0, 0.02, 0), Size = UDim2.new(0.17, 0, 0.08, 0), ZIndex = 402, BackgroundColor3 = C.panel, Parent = box },
+		function() shade:Destroy() end)
+	local sum = Combos.summary(fx)
+	UI.label({ Text = (#sum > 0) and table.concat(sum, "   |   ") or "Put all of a combo's cats (in the form it asks for) in one team and the whole team gets its bonus.",
+		Position = UDim2.new(0.03, 0, 0.11, 0), Size = UDim2.new(0.94, 0, 0.07, 0), TextWrapped = true, TextColor3 = Color3.fromRGB(40, 120, 50), ZIndex = 402, Parent = box })
+	local list = UI.scroller({ Position = UDim2.new(0.03, 0, 0.2, 0), Size = UDim2.new(0.94, 0, 0.77, 0), ZIndex = 402, Parent = box })
+	make("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder, Parent = list })
+	local h = rowHeight(list, 8)
+	local order = 0
+	local function row(text, sub, color)
+		order = order + 1
+		local r = make("Frame", { LayoutOrder = order, Size = UDim2.new(1, -12, 0, h), BackgroundColor3 = color, BorderSizePixel = 0, ZIndex = 403, Parent = list }, { UI.corner(0.15) })
+		UI.label({ Text = text, Position = UDim2.new(0.02, 0, 0.04, 0), Size = UDim2.new(0.96, 0, 0.5, 0), TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 404, Parent = r })
+		UI.label({ Text = sub, Position = UDim2.new(0.02, 0, 0.54, 0), Size = UDim2.new(0.96, 0, 0.42, 0), TextXAlignment = Enum.TextXAlignment.Left,
+			TextColor3 = C.muted, ZIndex = 404, Parent = r })
+	end
+	for _, c in ipairs(active) do
+		row(c.n .. " (" .. Combos.sizeName(c) .. ")  -  " .. Combos.text(c), Combos.members(c), Color3.fromRGB(200, 245, 200))
+	end
+	for i, nc in ipairs(Combos.near(lineup, owned, 1)) do
+		if i > 25 then break end
+		local miss = {}
+		for _, m in ipairs(nc.missing) do miss[#miss + 1] = Combos.catName(m[1], m[2]) end
+		row(nc.combo.n .. "  -  " .. Combos.text(nc.combo), "Add " .. table.concat(miss, ", ") .. "   (" .. Combos.members(nc.combo) .. ")", Color3.fromRGB(255, 240, 200))
+	end
+	if order == 0 then row("No combos yet", "Combos use cats like Cat, Tank Cat, Axe Cat... in the right forms - try the Cat Guide to see a cat's combos", C.panel) end
+	return shade
+end
+
 ---------------------------------------------------------------- lineup
 -- st = whose cats (default: the main game; the roguelike passes its run), owned = only these cat ids
 showLineup = function(back, st, owned)
@@ -782,6 +862,14 @@ showLineup = function(back, st, owned)
 	end
 	st.selectedSlot = st.selectedSlot or 1
 	UI.button({ Text = "Done", Position = UDim2.new(0.84, 0, 0.015, 0), Size = UDim2.new(0.14, 0, 0.07, 0), Parent = root }, back or showTitle)
+	-- v11: Cat Combos of this lineup
+	local comboBtn = UI.button({ Text = "Combos", Name = "Combos", Position = UDim2.new(0.22, 0, 0.02, 0), Size = UDim2.new(0.18, 0, 0.06, 0),
+		BackgroundColor3 = Color3.fromRGB(255, 225, 140), Parent = root }, function()
+			local lu = {}
+			for i = 1, 10 do if st.lineup[i] then lu[#lu + 1] = st.lineup[i] end end
+			showCombos(lu, owned)
+		end)
+	tip(comboBtn, "The original's Cat Combos: the right cats together boost the whole team")
 
 	local slotRow = make("Frame", { BackgroundTransparency = 1, Position = UDim2.new(0.02, 0, 0.11, 0), Size = UDim2.new(0.96, 0, 0.17, 0), Parent = root })
 	local formRow = make("Frame", { BackgroundTransparency = 1, Position = UDim2.new(0.02, 0, 0.29, 0), Size = UDim2.new(0.96, 0, 0.06, 0), Parent = root })
@@ -791,6 +879,10 @@ showLineup = function(back, st, owned)
 	local renderSlots
 	renderSlots = function()
 		UI.clear(slotRow); UI.clear(formRow)
+		local lu = {}
+		for i = 1, 10 do if st.lineup[i] then lu[#lu + 1] = st.lineup[i] end end
+		local nActive = #Combos.active(lu)
+		comboBtn.Text = (nActive > 0) and ("Combos: " .. nActive .. " active") or "Combos"
 		for i = 1, 10 do
 			local e = st.lineup[i]
 			local b = UI.button({ LayoutOrder = i, Size = UDim2.new(0.0928, 0, 1, 0),
@@ -888,17 +980,36 @@ startBattle = function(ci, mi, si, mode)
 	local stage = mode.stage or map.stages[si]
 	local lineup = mode.lineup
 	if not lineup and not mode.battle then
-		lineup = {}
-		for i = 1, 10 do
-			local e = state.lineup[i]
-			if e then
-				local cat = Data.Cats[e[1]]
-				local form = cat and math.min(e[2], UpgradeScreen.unlockedForm(state, cat, e[1])) or e[2]
-				lineup[#lineup + 1] = { e[1], form, UpgradeScreen.levelOf(state, Config, e[1]) }
+		-- v11: your active team (owned cats, real levels / forms / stars)
+		lineup = teamLineup()
+		if #lineup == 0 then
+			toast("Your active team is empty - put some cats in it first", C.red, 3)
+			return editActiveTeam(showStageSelect)
+		end
+	end
+	-- v11: battle items switched on for story battles (used up when the battle starts)
+	local itemsUsed = {}
+	if ci and not mode.battle and not mode.noItems then
+		local want = {}
+		for id, on in pairs(state.items or {}) do if on then want[#want + 1] = id end end
+		table.sort(want)
+		if #want > 0 then
+			local ok, used = serverCall("useItems", want)
+			if ok and type(used) == "table" then itemsUsed = used end
+			for id in pairs(state.items) do
+				if Progression.itemCount(profile(), id) <= 0 then state.items[id] = nil end
 			end
 		end
 	end
-	local battle = mode.battle or Battle.new(withPower({ config = Config, data = Data, stage = stage, lineup = lineup }))
+	local rules = mode.rules
+	if itemsUsed.rich or itemsUsed.sniper then
+		rules = rules or {}
+		rules.richCat, rules.sniper = itemsUsed.rich or nil, itemsUsed.sniper or nil
+	end
+	local battle = mode.battle or Battle.new(withPower({ config = Config, data = Data, stage = stage, lineup = lineup, rules = rules }))
+	-- Cat CPU (item): the computer plays your side
+	local catCPU = mode.catCPU
+	if itemsUsed.cpu then catCPU = CatAI.new(battle, "cat", { level = 4, style = "balanced", rng = Rng.fresh() }) end
 	local side = mode.side or "cat"
 	-- ctl = this player's side of the battle (money, slots, Worker Cat, cannon, own base = catBase)
 	local ctl = mode.controller or battle:view(side)
@@ -1718,6 +1829,19 @@ startBattle = function(ci, mi, si, mode)
 
 	-- load the real art for this battle (lineup cats, stage enemies, both castles)
 	local ready = false
+	-- v11: what this battle has going for you (Cat Combos, items) - all of it really applies
+	local function announce()
+		local list = (battle.comboList and battle.comboList[side]) or {}
+		if #list > 0 then
+			local parts = {}
+			for i = 1, math.min(3, #list) do parts[#parts + 1] = list[i].n .. " (" .. Combos.text(list[i]) .. ")" end
+			toast("Cat Combo" .. ((#list > 1) and "s" or "") .. ": " .. table.concat(parts, ", ") .. ((#list > 3) and (" +" .. (#list - 3) .. " more") or ""),
+				Color3.fromRGB(255, 220, 120), 4)
+		end
+		local names = {}
+		for _, it in ipairs(Progression.ITEMS) do if itemsUsed[it.id] then names[#names + 1] = it.name end end
+		if #names > 0 then toast("Items: " .. table.concat(names, ", ") .. (catCPU and "  -  Cat CPU is playing for you" or ""), C.sky, 4) end
+	end
 	local loadPanel = UI.panel({ AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.4, 0), Size = UDim2.new(0.36, 0, 0.16, 0),
 		ZIndex = 85, Parent = root })
 	local loadLabel = UI.label({ Text = "Loading art...", Size = UDim2.new(1, 0, 1, 0), ZIndex = 86, Parent = loadPanel })
@@ -1773,6 +1897,7 @@ startBattle = function(ci, mi, si, mode)
 		end
 		loadPanel:Destroy()
 		ready = true
+		announce()
 		if mode.onReady then mode.onReady() end
 	end)
 	-- safety net: if the art takes too long, start the battle with simple shapes
@@ -1782,6 +1907,7 @@ startBattle = function(ci, mi, si, mode)
 		pcall(buildBases)
 		loadPanel:Destroy()
 		ready = true
+		announce()
 		if mode.onReady then mode.onReady() end
 	end)
 
@@ -1795,6 +1921,7 @@ startBattle = function(ci, mi, si, mode)
 			local steps = 0
 			while acc >= stepDt and steps < Config.MAX_STEPS_PER_RENDER * speed do
 				if mode.ai then mode.ai:step() end
+				if catCPU and not catCPU.off then catCPU:step() end
 				battle:step()
 				if mode.onStep then mode.onStep(battle) end
 				acc = acc - stepDt
@@ -2250,7 +2377,7 @@ local function sandboxEntries(kind)
 end
 
 local function startSandbox()
-	local seed = math.random(1, 2147483646)
+	local seed = Rng.seed()
 	local rules = { timeLimit = false, freeMoney = true, instantRecharge = false, godBases = false }
 	local mine = lineupOf(state)
 	local battle = Versus.newBattle(Battle, Config, Data, seed, mine, mine, rules, Versus.BASE_HP)
@@ -2788,11 +2915,20 @@ showGuide = function()
 		UI.label({ Text = (#abilities > 0) and table.concat(abilities, "  |  ") or "No special abilities",
 			Position = UDim2.new(0.25, 0, 0.71, 0), Size = UDim2.new(0.72, 0, 0.14, 0), TextWrapped = true,
 			TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextColor3 = Color3.fromRGB(60, 90, 140), Parent = detail })
-		UI.button({ Text = "Put in Lineup slot " .. (state.selectedSlot or 1), Position = UDim2.new(0.03, 0, 0.87, 0), Size = UDim2.new(0.45, 0, 0.1, 0),
+		-- v11: into your saved active team (cats you own), at the next slot
+		UI.button({ Text = "Put in Lineup slot " .. (state.guideSlot or 1), Position = UDim2.new(0.03, 0, 0.87, 0), Size = UDim2.new(0.45, 0, 0.1, 0),
 			Parent = detail }, function()
-				local slot = state.selectedSlot or 1
-				state.lineup[slot] = { id, math.min(form, UpgradeScreen.unlockedForm(state, cat, id)) }
-				state.selectedSlot = (slot % 10) + 1
+				local p = profile()
+				if not Progression.owns(p, id) then toast("You don't have " .. cat.n[1] .. " yet - find it in the Gacha", C.red, 3); return end
+				local slot = state.guideSlot or 1
+				local slots = {}
+				for i, e in ipairs(p.teams[p.team].slots) do slots[i] = { e[1], e[2] } end
+				for i = #slots, 1, -1 do if slots[i][1] == id then table.remove(slots, i) end end
+				local c = Progression.entry(p, id)
+				table.insert(slots, math.min(slot, #slots + 1), { id, math.min(form, (c and c.f) or 1) })
+				while #slots > Progression.TEAM_SIZE do table.remove(slots) end
+				if serverCall("setTeam", p.team, slots) then toast(cat.n[1] .. " joined " .. p.teams[p.team].name, C.green) end
+				state.guideSlot = (slot % 10) + 1
 				renderDetail()
 			end)
 		UI.button({ Text = "Upgrade / Evolve", Position = UDim2.new(0.52, 0, 0.87, 0), Size = UDim2.new(0.45, 0, 0.1, 0),
@@ -2866,7 +3002,7 @@ local function startEndless()
 	end
 	local stage = { name = "Endless Survival", width = 4200, baseHp = 1000000, maxEnemies = 0,
 		bg = (pool[1] and pool[1].bg) or 0, castle = "ec000", xp = 0, energy = 0, e = {} }
-	local battle = Battle.new(withPower({ config = Config, data = Data, stage = stage, lineup = lineupOf(state),
+	local battle = Battle.new(withPower({ config = Config, data = Data, stage = stage, lineup = teamLineup(),
 		rules = { protectEnemyBase = true, walletStart = 2, startMoney = 1000 } }))
 	local en = { wave = 0, cleared = 0, alive = {}, queue = {}, t = 0, wait = 4 * FPS, left = 0, between = true }
 	local mode = { battle = battle, stage = stage, side = "cat", title = stage.name, extraKeys = keys, quit = function() showEndless() end }
@@ -2962,7 +3098,7 @@ showEndless = function()
 	UI.button({ Text = "Back", Position = UDim2.new(0.86, 0, 0.025, 0), Size = UDim2.new(0.12, 0, 0.07, 0),
 		BackgroundColor3 = C.panel, Parent = root }, showTitle)
 	UI.button({ Text = "Lineup", Position = UDim2.new(0.72, 0, 0.025, 0), Size = UDim2.new(0.12, 0, 0.07, 0),
-		BackgroundColor3 = C.panel, Parent = root }, function() showLineup(showEndless) end)
+		BackgroundColor3 = C.panel, Parent = root }, function() editActiveTeam(showEndless) end)
 	UI.label({ Text = "Wave after wave of the story's enemies, a little tougher every time, with a boss every 5th wave. "
 		.. "Clear a wave to get a short break; take longer than " .. Extras.ENDLESS_WAVE_TIME .. " seconds and the next wave joins in. "
 		.. "How long can your base hold out?",
@@ -2985,7 +3121,7 @@ local function startDaily()
 	local d = Extras.daily(Chapters, day)
 	local rules = {}
 	for k, v in pairs(d.twist.rules) do rules[k] = v end
-	local battle = Battle.new(withPower({ config = Config, data = Data, stage = d.stage, lineup = lineupOf(state), rules = rules }))
+	local battle = Battle.new(withPower({ config = Config, data = Data, stage = d.stage, lineup = teamLineup(), rules = rules }))
 	local mode = { battle = battle, stage = d.stage, title = "Daily: " .. d.twist.name, quit = function() showDaily() end }
 	mode.onResult = function(ctx)
 		if ctx.win and state.dailyDone ~= day then
@@ -3019,7 +3155,7 @@ showDaily = function()
 	UI.button({ Text = "Back", Position = UDim2.new(0.86, 0, 0.025, 0), Size = UDim2.new(0.12, 0, 0.07, 0),
 		BackgroundColor3 = C.panel, Parent = root }, showTitle)
 	UI.button({ Text = "Lineup", Position = UDim2.new(0.72, 0, 0.025, 0), Size = UDim2.new(0.12, 0, 0.07, 0),
-		BackgroundColor3 = C.panel, Parent = root }, function() showLineup(showDaily) end)
+		BackgroundColor3 = C.panel, Parent = root }, function() editActiveTeam(showDaily) end)
 	UI.label({ Text = os.date("!%A %d %B %Y", day * 86400) .. "  -  a new challenge every day, the same for everyone",
 		Position = UDim2.new(0.08, 0, 0.14, 0), Size = UDim2.new(0.84, 0, 0.06, 0), TextColor3 = Color3.new(1, 1, 1), TextStrokeTransparency = 0.2, Parent = root })
 	local card = UI.panel({ Position = UDim2.new(0.15, 0, 0.24, 0), Size = UDim2.new(0.7, 0, 0.42, 0), Parent = root })
@@ -3082,12 +3218,12 @@ end
 
 local function startVersusAI(level, ranked)
 	local L = VersusAI.LEVELS[level]
-	local seed = math.random(1, 2147483646)
+	local seed = Rng.seed()
 	-- the game mode turns both lineups into the real ones (e.g. 10 capsule rolls each)
 	-- v8: team modes use your real team; the fun modes hand out cats themselves
 	-- v10: ranked is always Classic with your active team
 	local modeKey = ranked and "classic" or state.vsMode
-	local mine = VersusModes.BY_KEY[modeKey] and VersusModes.BY_KEY[modeKey].team and teamLineup() or lineupOf(state)
+	local mine = teamLineup()
 	local mm = VersusModes.build(modeKey, seed, mine, VersusAI.lineup(level, Data, Gacha), Data, Gacha, Config)
 	local function go()
 		local battle = Versus.newBattle(Battle, Config, Data, seed, mm.cat, mm.enemy, mm.rules, mm.baseHp)
@@ -3244,7 +3380,7 @@ findOpponent = function(opts)
 		end
 	end)
 	status.Text = "Looking for an opponent (" .. vm.name .. ")..."
-	remote:FireServer("queue", lineupOf(state), vm.key, { ranked = opts.ranked == true, room = opts.room })
+	remote:FireServer("queue", teamLineup(), vm.key, { ranked = opts.ranked == true, room = opts.room })
 end
 
 -- play a friend: one makes a room, the other types its code
@@ -3278,7 +3414,7 @@ end
 
 ---------------------------------------------------------------- power up (v10): base health, Cat Cannon, Worker Cat...
 local POWER_BONUS_NAMES = { base = "Base", cannon = "Cannon", charge = "Charge", income = "Rate", wallet = "Wallet",
-	recharge = "Recharge", kill = "Kill $" }
+	recharge = "Recharge", kill = "Kill $", trait = "Trait" }
 local POWER_WHY = { xp = "Not enough XP - win battles (Study gives more)", locked = "Clear more story stages to open the next plus level",
 	max = "Already maxed", server = "Can't reach the server - try again" }
 
@@ -3298,7 +3434,7 @@ showPowerUp = function(back)
 	local cap = Progression.powerCap(p)
 	walletLine(root, 0.02, 0.115, 0.96, 0.05)
 	local grid = make("Frame", { BackgroundTransparency = 1, Position = UDim2.new(0.02, 0, 0.185, 0), Size = UDim2.new(0.6, 0, 0.74, 0), Parent = root })
-	make("UIGridLayout", { CellSize = UDim2.new(0.49, 0, 0.235, 0), CellPadding = UDim2.new(0.02, 0, 0.02, 0), SortOrder = Enum.SortOrder.LayoutOrder, Parent = grid })
+	make("UIGridLayout", { CellSize = UDim2.new(0.32, 0, 0.315, 0), CellPadding = UDim2.new(0.02, 0, 0.02, 0), SortOrder = Enum.SortOrder.LayoutOrder, Parent = grid })
 	for i, u in ipairs(Progression.POWER) do
 		local lv = Progression.powerLevel(p, u.id)
 		local cost = Progression.powerCost(u.id, lv)
@@ -3346,7 +3482,7 @@ showPowerUp = function(back)
 		local y = 0.3 + (i - 1) * 0.115
 		bar(side, 0.05, y, 0.9, 0.05, row.share, Color3.fromRGB(255, 200, 60), row.name .. "  " .. row.done .. " / " .. row.stages)
 		local parts = {}
-		for _, k in ipairs({ "base", "cannon", "charge", "income", "wallet", "recharge", "kill" }) do
+		for _, k in ipairs({ "base", "cannon", "charge", "income", "wallet", "recharge", "kill", "trait" }) do
 			if row.bonus[k] then
 				local v = math.floor(row.bonus[k] * row.share * 100 + 0.5)
 				local sign = (k == "charge" or k == "recharge") and "-" or "+"
@@ -3414,23 +3550,24 @@ showAdvice = function(ci, mi, si, back)
 	end
 	-- right: actions
 	local side = UI.panel({ Position = UDim2.new(0.64, 0, 0.29, 0), Size = UDim2.new(0.34, 0, 0.69, 0), Parent = root })
+	-- v11: the tips go straight into your saved active team (only cats you own can join it)
 	local function use()
-		for i = 1, 10 do state.lineup[i] = slots[i] and { slots[i][1], slots[i][2] } or nil end
-		toast("Lineup set: " .. #slots .. " cats for " .. st.name, C.green)
+		local p = profile()
+		local mineSlots, missing = {}, 0
+		for _, e in ipairs(slots) do
+			if Progression.owns(p, e[1]) then mineSlots[#mineSlots + 1] = { e[1], e[2] } else missing = missing + 1 end
+		end
+		if #mineSlots == 0 then toast("You don't own any of these cats yet - switch to \"my cats\"", C.red, 3); return false end
+		if not serverCall("setTeam", p.team, mineSlots) then toast("Couldn't save the team - try again", C.red); return false end
+		toast(p.teams[p.team].name .. ": " .. #mineSlots .. " cats for " .. st.name .. ((missing > 0) and ("  (" .. missing .. " you don't own left out)") or ""), C.green, 3)
+		return true
 	end
 	UI.button({ Text = "Use as Lineup", Position = UDim2.new(0.06, 0, 0.03, 0), Size = UDim2.new(0.88, 0, 0.12, 0), BackgroundColor3 = C.mint, Parent = side },
 		function() use(); again() end)
 	UI.button({ Text = "Use + Fight this stage", Position = UDim2.new(0.06, 0, 0.17, 0), Size = UDim2.new(0.88, 0, 0.12, 0), BackgroundColor3 = C.accent, Parent = side },
-		function() use(); startBattle(ci, mi, si) end)
+		function() if use() then startBattle(ci, mi, si) end end)
 	UI.button({ Text = adviceState.mine and "Showing: my cats" or "Showing: all cats", Position = UDim2.new(0.06, 0, 0.31, 0), Size = UDim2.new(0.88, 0, 0.1, 0),
 		BackgroundColor3 = C.panel, Name = "AdviceToggle", Parent = side }, function() adviceState.mine = not adviceState.mine; again() end)
-	if adviceState.mine and #slots > 0 then
-		UI.button({ Text = "Save as active team", Position = UDim2.new(0.06, 0, 0.43, 0), Size = UDim2.new(0.88, 0, 0.1, 0), BackgroundColor3 = C.panel, Parent = side },
-			function()
-				local p = profile()
-				if serverCall("setTeam", p.team, slots) then toast(p.teams[p.team].name .. " saved", C.green) end
-			end)
-	end
 	-- cats worth rolling for
 	local wish = Advisor.wishlist(th, Progression.ownedSet(profile()), 3)
 	UI.label({ Text = "Great here (roll for them):", Position = UDim2.new(0.06, 0, 0.545, 0), Size = UDim2.new(0.88, 0, 0.055, 0), TextXAlignment = Enum.TextXAlignment.Left, Parent = side })
