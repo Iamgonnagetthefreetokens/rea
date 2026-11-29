@@ -36,6 +36,7 @@ local Advisor = require(BC:WaitForChild("Advisor"))
 local Rng = require(BC:WaitForChild("Rng"))
 local CatAI = require(BC:WaitForChild("CatAI"))
 local Combos = require(BC:WaitForChild("Combos"))
+local AIArena = require(BC:WaitForChild("AIArena"))
 local DataFolder = BC:WaitForChild("Data")
 local Data = { Cats = require(DataFolder:WaitForChild("Cats")), Enemies = require(DataFolder:WaitForChild("Enemies")) }
 local Backgrounds = require(DataFolder:WaitForChild("Backgrounds"))
@@ -110,6 +111,8 @@ local state = { level = Config.DEFAULT_CAT_LEVEL, lineup = {}, chapter = 1, map 
 	fruit = setmetatable({}, { __index = function() return Config.START_CATFRUIT or 0 end }),
 	vsMode = "classic" }
 for i, e in ipairs(Config.DEFAULT_LINEUP) do state.lineup[i] = { e[1], e[2] } end
+-- (state is the Sandbox's lineup: every form of every cat is open there)
+setmetatable(state.forms, { __index = function(_, id) local c = Data.Cats[id]; return c and #c.f or 1 end })
 
 -- v9: a layer above every screen for toasts and fades (it survives screen changes)
 local fx = make("Frame", { Name = "FX", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 1, 0), ZIndex = 1000, Parent = root })
@@ -175,6 +178,7 @@ local showSandbox, showBossRush, showPulls
 local showGuide, showEndless, showDaily
 local showGachaHub, showPullResults, showTeams, showRaids
 local showPowerUp, showRanked, showAdvice, showRoom
+local showArena, showExhibition, showLeague, showTrials
 
 ---------------------------------------------------------------- account (v8): your real cats, teams and Cat Food
 -- The server keeps the profile (ServerScriptService.BattleCatsProfiles) and checks everything; with no
@@ -499,7 +503,7 @@ showTitle = function()
 		{ "POWER UP", Color3.fromRGB(210, 190, 255), function() showPowerUp(showTitle) end, "Spend XP on your base's health, the Cat Cannon and the Worker Cat" },
 		{ "RANKED", Color3.fromRGB(255, 205, 130), function() showRanked(showTitle) end, "Climb the Cat vs Cat ladder - online or vs the computer" },
 		{ "LINEUP", C.panel, function() editActiveTeam(showTitle) end, "Your active team: the 10 cats you take into Story, Endless, Daily and Cat vs Cat" },
-		{ "MY PROFILE", Color3.fromRGB(255, 225, 200), function() showProfile(showTitle) end, "Collection, records and stats" },
+		{ "AI ARENA", Color3.fromRGB(190, 205, 255), function() showArena() end, "Watch computer players battle: exhibitions, a 256-AI league and stage trials" },
 	}
 	local badges = {
 		["DAILY CHALLENGE"] = (p.daily ~= today) and "!" or nil,
@@ -523,7 +527,7 @@ showTitle = function()
 	walletLine(root, 0.1, 0.83, 0.8, 0.055)
 	UI.label({ Text = "Enter: play   -   Esc: back   -   battle keys 1-0 deploy, Q worker, E cannon, P pause   -   Help has the rest",
 		Position = UDim2.new(0.05, 0, 0.91, 0), Size = UDim2.new(0.9, 0, 0.04, 0), TextColor3 = C.muted, Parent = root })
-	UI.label({ Text = "v10", Position = UDim2.new(0.93, 0, 0.955, 0), Size = UDim2.new(0.06, 0, 0.035, 0), TextColor3 = C.muted,
+	UI.label({ Text = "v11", Position = UDim2.new(0.93, 0, 0.955, 0), Size = UDim2.new(0.06, 0, 0.035, 0), TextColor3 = C.muted,
 		TextXAlignment = Enum.TextXAlignment.Right, Parent = root })
 	-- once a day, the login bonus
 	if not state.loginShown and (not p.login or p.login.day ~= today) then
@@ -857,21 +861,23 @@ end
 
 ---------------------------------------------------------------- lineup
 -- st = whose cats (default: the main game; the roguelike passes its run), owned = only these cat ids
+-- st = nil: the Sandbox lineup (any cat, every form, one level for all); st.freeLevels: the same for
+-- another free lineup (AI Arena decks); otherwise an account team / roguelike run with real upgrades
 showLineup = function(back, st, owned)
-	local main = (st == nil)
+	local main = (st == nil) or (st.freeLevels == true)
 	st = st or state
 	setScreen()
 	currentBack, currentEnter = back or showTitle, back or showTitle
 	UI.label({ Text = "Lineup", Position = UDim2.new(0.02, 0, 0.01, 0), Size = UDim2.new(0.2, 0, 0.08, 0),
 		TextXAlignment = Enum.TextXAlignment.Left, Parent = root })
 	local levelLabel = UI.label({ Text = "", Position = UDim2.new(0.55, 0, 0.02, 0), Size = UDim2.new(0.16, 0, 0.06, 0), Parent = root })
-	local function refreshLevel() levelLabel.Text = main and ("All cats Lv " .. state.level) or "Your cats" end
+	local function refreshLevel() levelLabel.Text = main and ("All cats Lv " .. st.level) or "Your cats" end
 	refreshLevel()
 	if main then
 		UI.button({ Text = "-", Position = UDim2.new(0.49, 0, 0.02, 0), Size = UDim2.new(0.05, 0, 0.06, 0), BackgroundColor3 = C.panel, Parent = root },
-			function() state.level = math.max(1, state.level - 5); refreshLevel() end)
+			function() st.level = math.max(1, st.level - 5); refreshLevel() end)
 		UI.button({ Text = "+", Position = UDim2.new(0.72, 0, 0.02, 0), Size = UDim2.new(0.05, 0, 0.06, 0), BackgroundColor3 = C.panel, Parent = root },
-			function() state.level = math.min(Config.MAX_CAT_LEVEL, state.level + 5); refreshLevel() end)
+			function() st.level = math.min(Config.MAX_CAT_LEVEL, st.level + 5); refreshLevel() end)
 	end
 	st.selectedSlot = st.selectedSlot or 1
 	UI.button({ Text = "Done", Position = UDim2.new(0.84, 0, 0.015, 0), Size = UDim2.new(0.14, 0, 0.07, 0), Parent = root }, back or showTitle)
@@ -918,11 +924,14 @@ showLineup = function(back, st, owned)
 
 	UI.button({ Text = "Remove from slot", Position = UDim2.new(0.44, 0, 0.37, 0), Size = UDim2.new(0.2, 0, 0.065, 0),
 		BackgroundColor3 = C.panel, Parent = root }, function() st.lineup[st.selectedSlot] = nil; renderSlots() end)
-	UI.button({ Text = "Upgrade / Evolve", Position = UDim2.new(0.66, 0, 0.37, 0), Size = UDim2.new(0.22, 0, 0.065, 0),
-		Parent = root }, function()
-			local e = st.lineup[st.selectedSlot]
-			if e then showUpgrade(e[1], function() showLineup(back, (not main) and st or nil, owned) end, e, st) end
-		end)
+	-- (free lineups have every form open and one level for all cats, so there is nothing to upgrade)
+	if not main then
+		UI.button({ Text = "Upgrade / Evolve", Position = UDim2.new(0.66, 0, 0.37, 0), Size = UDim2.new(0.22, 0, 0.065, 0),
+			Parent = root }, function()
+				local e = st.lineup[st.selectedSlot]
+				if e then showUpgrade(e[1], function() showLineup(back, st, owned) end, e, st) end
+			end)
+	end
 	local search = make("TextBox", { PlaceholderText = "Search cats (e.g. Bahamut, Jamiera, Tank)", Text = "",
 		Font = UI.Font, TextScaled = true, ClearTextOnFocus = false, BackgroundColor3 = C.panel,
 		Position = UDim2.new(0.02, 0, 0.37, 0), Size = UDim2.new(0.4, 0, 0.065, 0), Parent = root }, { UI.corner(0.2), UI.stroke(2) })
@@ -934,8 +943,20 @@ showLineup = function(back, st, owned)
 		if not owned or owned[id] then ids[#ids + 1] = id end
 	end
 	table.sort(ids)
+	-- v11: a rarity filter (the whole list has 700+ cats)
+	local RAR = { { nil, "All" }, { 0, "Normal" }, { 1, "Special" }, { 2, "Rare" }, { 3, "Super Rare" }, { 4, "Uber" }, { 5, "Legend" } }
+	st.rarFilter = st.rarFilter or 1
+	local renderGrid
+	local rarBtn
+	rarBtn = UI.button({ Text = "Rarity: " .. RAR[st.rarFilter][2], Name = "RarityFilter", Position = UDim2.new(main and 0.66 or 0.89, 0, 0.37, 0),
+		Size = UDim2.new(main and 0.22 or 0.09, 0, 0.065, 0), BackgroundColor3 = C.panel, Parent = root }, function()
+			st.rarFilter = (st.rarFilter % #RAR) + 1
+			rarBtn.Text = "Rarity: " .. RAR[st.rarFilter][2]
+			renderGrid()
+		end)
+	tip(rarBtn, "Show only one rarity")
 
-	local function renderGrid()
+	renderGrid = function()
 		UI.clear(grid)
 		for _, c in ipairs(grid:GetChildren()) do if c:IsA("UIGridLayout") then c:Destroy() end end
 		local w = grid.AbsoluteSize.X
@@ -946,13 +967,14 @@ showLineup = function(back, st, owned)
 		local shown = 0
 		for _, id in ipairs(ids) do
 			local cat = Data.Cats[id]
-			local match = (q == "")
-			if not match then
+			local want = RAR[st.rarFilter][1]
+			local match = (q == "") and (want == nil or (cat.r or 0) == want)
+			if q ~= "" and (want == nil or (cat.r or 0) == want) then
 				for _, n in ipairs(cat.n) do
 					if string.find(string.lower(n), q, 1, true) then match = true; break end
 				end
 			end
-			if match and shown < 150 then
+			if match and shown < 400 then
 				shown = shown + 1
 				local f = cat.f[1]
 				local b = UI.button({ LayoutOrder = shown, BackgroundColor3 = C.panel, Text = "", Parent = grid }, function()
@@ -1702,7 +1724,10 @@ startBattle = function(ci, mi, si, mode)
 		local title = UI.label({ Text = win and "VICTORY!" or "DEFEAT...", AnchorPoint = Vector2.new(0.5, 0.5),
 			Position = UDim2.new(0.5, 0, 0.2, 0), Size = UDim2.new(0.6, 0, 0.2, 0), ZIndex = 91,
 			TextColor3 = win and C.green or C.red, TextStrokeTransparency = 0, Parent = overlay })
-		if Sheet.has(res, titleCut) then
+		if mode.spectate then
+			-- (watching two AIs: no Victory / Defeat for you)
+			title.Text, title.TextColor3 = "MATCH OVER", C.sky
+		elseif Sheet.has(res, titleCut) then
 			title.TextTransparency, title.TextStrokeTransparency = 1, 1
 			local w, h = Sheet.size(res, titleCut)
 			local img = Sheet.image(res, titleCut, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0),
@@ -3204,6 +3229,525 @@ showEndless = function()
 		TextColor3 = Color3.fromRGB(255, 245, 170), TextStrokeTransparency = 0.2, Parent = root })
 	UI.button({ Text = "Start Endless", Position = UDim2.new(0.3, 0, 0.56, 0), Size = UDim2.new(0.4, 0, 0.15, 0),
 		BackgroundColor3 = Color3.fromRGB(150, 255, 190), Parent = root }, startEndless)
+end
+
+---------------------------------------------------------------- AI Arena (v11): computer players battling each other
+local arenaToken = 0
+local ARENA_DEPS = { Battle = Battle, Config = Config, Data = Data, Versus = Versus }
+
+-- the battle screen's buttons do nothing while you watch
+local function spectatorCtl(battle)
+	local view = battle:view("cat")
+	local noop = function() return false end
+	return setmetatable({ deploy = noop, upgradeWallet = noop, fireCannon = noop }, { __index = function(_, k)
+		local v = view[k]
+		if type(v) == "function" then return function(_, ...) return v(view, ...) end end
+		return v
+	end })
+end
+
+-- runs step() in the background (about 12 ms of work per frame) until it returns true; leaving the screen stops it
+local function arenaLoop(step, onDone)
+	arenaToken = arenaToken + 1
+	local my = arenaToken
+	task.spawn(function()
+		while my == arenaToken do
+			local t0 = os.clock()
+			local finished = false
+			repeat finished = step() until finished or os.clock() - t0 > 0.012 or my ~= arenaToken
+			if finished then
+				if my == arenaToken and onDone then onDone() end
+				return
+			end
+			task.wait()
+		end
+	end)
+	return my
+end
+local function arenaStop() arenaToken = arenaToken + 1 end
+
+local function aiTag(p)
+	return CatAI.describe(p) .. " (Lv " .. p.level .. ")"
+end
+
+-- watch a seeded match / trial on the normal battle screen; done(winnerSide, ctx) fills the result window
+local function watchSim(sim, title, names, done, back)
+	local A, B = sim.ais.a, sim.ais.b
+	startBattle(nil, nil, nil, { battle = sim.battle, stage = sim.battle.stage, side = "cat", spectate = true, noItems = true,
+		controller = spectatorCtl(sim.battle), title = title, quit = back,
+		-- the same order as AIArena.run, so you see exactly the match the simulation plays
+		ai = { step = function()
+			if sim.maxFrames and sim.frames >= sim.maxFrames then
+				if not sim.battle.result then sim.timedOut = true; sim.battle.result = "lose"; sim.battle.timeUp = true end
+				return
+			end
+			A:step()
+			if B then B:step() end
+			sim.frames = sim.frames + 1
+		end },
+		onReady = function() toast("Watching: " .. names.a .. (names.b and (" (left) vs " .. names.b .. " (right)") or ""), C.sky, 4) end,
+		onResult = function(ctx)
+			local w = AIArena.winnerOf(sim)
+			if sim.timedOut then w = "b" end
+			done(w, ctx)
+		end })
+end
+
+local function arenaLevelName(lv) return CatAI.LEVELS[lv].name end
+local function arenaStyleName(st) return (st == "random") and "Random" or CatAI.STYLES[st].name end
+
+showArena = function()
+	setScreen()
+	arenaStop()
+	gradient(Color3.fromRGB(150, 170, 230), Color3.fromRGB(40, 50, 90))
+	header("AI ARENA", showTitle)
+	UI.label({ Text = "Computer players battle each other with the same brain as the Cat vs Cat opponents: 6 levels (Kitten to Mythic) "
+		.. "and 6 playing styles. Just for fun and for testing decks - no rewards.",
+		Position = UDim2.new(0.08, 0, 0.12, 0), Size = UDim2.new(0.84, 0, 0.12, 0), TextWrapped = true,
+		TextColor3 = Color3.new(1, 1, 1), TextStrokeTransparency = 0.3, Parent = root })
+	local cards = {
+		{ "Exhibition", "ArenaExhibition", "Pick both decks (any cats, your team or the AI's own) and both AIs' level and style, then watch them fight - or simulate 10 matches.", function() showExhibition() end },
+		{ "AI League", "ArenaLeague", "32 to 256 AIs, each with its own deck, level and style, play a knockout tournament. Watch any match.", function() showLeague() end },
+		{ "Stage Trials", "ArenaTrials", "16 to 200 AIs each try the same story stage. See which levels and styles clear it and watch any attempt.", function() showTrials() end },
+	}
+	for i, c in ipairs(cards) do
+		local x = 0.04 + (i - 1) * 0.32
+		local panel = UI.panel({ Position = UDim2.new(x, 0, 0.3, 0), Size = UDim2.new(0.28, 0, 0.55, 0), Parent = root })
+		UI.label({ Text = c[3], Position = UDim2.new(0.06, 0, 0.05, 0), Size = UDim2.new(0.88, 0, 0.55, 0), TextWrapped = true, Parent = panel })
+		UI.button({ Text = c[1], Name = c[2], Position = UDim2.new(0.1, 0, 0.68, 0), Size = UDim2.new(0.8, 0, 0.24, 0),
+			BackgroundColor3 = Color3.fromRGB(190, 210, 255), Parent = panel }, c[4])
+	end
+end
+
+---------------------------------------------------------------- exhibition
+local function openForms()
+	return setmetatable({}, { __index = function(_, id) local c = Data.Cats[id]; return c and #c.f or 1 end })
+end
+local function exhibitionState()
+	if state.arena then return state.arena end
+	local function side(level)
+		local custom = { lineup = {}, level = 30, freeLevels = true, forms = openForms(), selectedSlot = 1 }
+		for i, e in ipairs(Config.DEFAULT_LINEUP) do custom.lineup[i] = { e[1], e[2] } end
+		return { level = level, style = "random", deck = "ai", custom = custom }
+	end
+	state.arena = { a = side(3), b = side(3) }
+	return state.arena
+end
+local DECKS = { { "ai", "AI builds its own deck" }, { "team", "Your active team" }, { "custom", "Picked cats" } }
+local function deckName(key) for _, d in ipairs(DECKS) do if d[1] == key then return d[2] end end return key end
+
+-- the real lineup and style of one side for a match seed
+local function exhibitionSide(sd, seed, salt)
+	local style = sd.style
+	if style == "random" then
+		local r = Rng.new(Rng.derive(seed, salt))
+		style = CatAI.STYLE_ORDER[r(1, #CatAI.STYLE_ORDER)]
+	end
+	local lineup
+	if sd.deck == "team" then
+		lineup = teamLineup()
+	elseif sd.deck == "custom" then
+		lineup = {}
+		for i = 1, 10 do
+			local e = sd.custom.lineup[i]
+			local cat = e and Data.Cats[e[1]]
+			if cat then lineup[#lineup + 1] = { e[1], math.min(e[2] or 1, #cat.f), sd.custom.level } end
+		end
+	end
+	if not lineup or #lineup == 0 then
+		lineup = CatAI.lineup(Data, Gacha, { level = sd.level, style = style, rng = Rng.new(Rng.derive(seed, salt + 10)) })
+	end
+	return { lineup = lineup, level = sd.level, style = style }
+end
+
+local function startExhibition(ex)
+	local seed = Rng.seed()
+	local a, b = exhibitionSide(ex.a, seed, 41), exhibitionSide(ex.b, seed, 42)
+	local sim = AIArena.startDuel({ seed = seed, a = a, b = b }, ARENA_DEPS)
+	local na = "Left: " .. arenaLevelName(a.level) .. " " .. arenaStyleName(a.style)
+	local nb = "Right: " .. arenaLevelName(b.level) .. " " .. arenaStyleName(b.style)
+	watchSim(sim, "AI Exhibition - " .. na .. " vs " .. nb, { a = na, b = nb }, function(w, ctx)
+		textLine(ctx.box, ((w == "a") and na or nb) .. " wins!", 0.06, 0.2, 0.88, 0.12, Color3.fromRGB(255, 240, 150))
+		local why = sim.battle.timeUp and (sim.battle.tieBreak and "Time up with equal bases: more enemies defeated wins."
+			or "Time up! The base with more health left wins.") or "Base destroyed."
+		textLine(ctx.box, why .. "  (" .. math.floor(sim.frames / Config.FPS) .. " s)", 0.06, 0.33, 0.88, 0.08)
+		ctx.button("Watch Again", 0.1, 0.53, 0.8, 0.18, function() startExhibition(ex) end)
+		ctx.button("Back", 0.1, 0.75, 0.8, 0.18, function() showExhibition() end)
+	end, function() showExhibition() end)
+end
+
+showExhibition = function()
+	setScreen()
+	arenaStop()
+	local ex = exhibitionState()
+	gradient(Color3.fromRGB(150, 170, 230), Color3.fromRGB(40, 50, 90))
+	header("AI EXHIBITION", showArena)
+	local result
+	for k, sideKey in ipairs({ "a", "b" }) do
+		local sd = ex[sideKey]
+		local panel = UI.panel({ Position = UDim2.new(0.03 + (k - 1) * 0.49, 0, 0.12, 0), Size = UDim2.new(0.45, 0, 0.62, 0), Parent = root })
+		UI.label({ Text = (k == 1) and "Left AI (cat base)" or "Right AI (enemy base)", Position = UDim2.new(0.05, 0, 0.02, 0),
+			Size = UDim2.new(0.9, 0, 0.1, 0), Parent = panel })
+		local lvBtn, stBtn, deckBtn, desc, preview
+		local function refresh()
+			lvBtn.Text = "Level: " .. arenaLevelName(sd.level) .. " (" .. sd.level .. ")"
+			stBtn.Text = "Style: " .. arenaStyleName(sd.style)
+			deckBtn.Text = "Deck: " .. deckName(sd.deck)
+			desc.Text = (sd.style == "random") and "A different style every match." or CatAI.STYLES[sd.style].desc
+			local names = {}
+			if sd.deck == "ai" then
+				names[1] = "A new deck from the capsules every match (better cats at higher levels)."
+			else
+				local lu = exhibitionSide(sd, 1, 41).lineup
+				for _, e in ipairs(lu) do names[#names + 1] = catName(e[1], e[2]) .. " Lv" .. e[3] end
+			end
+			preview.Text = table.concat(names, ", ")
+		end
+		lvBtn = UI.button({ Text = "", Name = "ArenaLevel_" .. sideKey, Position = UDim2.new(0.05, 0, 0.14, 0), Size = UDim2.new(0.9, 0, 0.11, 0),
+			BackgroundColor3 = C.panel, Parent = panel }, function() sd.level = (sd.level % #CatAI.LEVELS) + 1; refresh() end)
+		tip(lvBtn, "Higher levels think faster, make fewer mistakes and use more tricks")
+		stBtn = UI.button({ Text = "", Name = "ArenaStyle_" .. sideKey, Position = UDim2.new(0.05, 0, 0.27, 0), Size = UDim2.new(0.9, 0, 0.11, 0),
+			BackgroundColor3 = C.panel, Parent = panel }, function()
+				local order = { "random" }
+				for _, s in ipairs(CatAI.STYLE_ORDER) do order[#order + 1] = s end
+				local idx = 1
+				for i, s in ipairs(order) do if s == sd.style then idx = i end end
+				sd.style = order[(idx % #order) + 1]
+				refresh()
+			end)
+		desc = UI.label({ Text = "", Position = UDim2.new(0.05, 0, 0.39, 0), Size = UDim2.new(0.9, 0, 0.08, 0), TextColor3 = C.muted, Parent = panel })
+		deckBtn = UI.button({ Text = "", Name = "ArenaDeck_" .. sideKey, Position = UDim2.new(0.05, 0, 0.49, 0), Size = UDim2.new(0.6, 0, 0.11, 0),
+			BackgroundColor3 = C.panel, Parent = panel }, function()
+				local idx = 1
+				for i, d in ipairs(DECKS) do if d[1] == sd.deck then idx = i end end
+				sd.deck = DECKS[(idx % #DECKS) + 1][1]
+				refresh()
+			end)
+		UI.button({ Text = "Pick Cats", Name = "ArenaPick_" .. sideKey, Position = UDim2.new(0.67, 0, 0.49, 0), Size = UDim2.new(0.28, 0, 0.11, 0),
+			BackgroundColor3 = Color3.fromRGB(255, 225, 140), Parent = panel }, function()
+				sd.deck = "custom"
+				showLineup(showExhibition, sd.custom)
+			end)
+		preview = UI.label({ Text = "", Position = UDim2.new(0.05, 0, 0.63, 0), Size = UDim2.new(0.9, 0, 0.34, 0), TextWrapped = true,
+			TextYAlignment = Enum.TextYAlignment.Top, Parent = panel })
+		refresh()
+	end
+	UI.button({ Text = "Watch Match", Name = "WatchMatch", Position = UDim2.new(0.2, 0, 0.77, 0), Size = UDim2.new(0.28, 0, 0.11, 0),
+		BackgroundColor3 = Color3.fromRGB(150, 255, 190), Parent = root }, function() startExhibition(ex) end)
+	local simBtn
+	simBtn = UI.button({ Text = "Simulate 10 Matches", Name = "SimulateTen", Position = UDim2.new(0.52, 0, 0.77, 0), Size = UDim2.new(0.28, 0, 0.11, 0),
+		BackgroundColor3 = Color3.fromRGB(190, 210, 255), Parent = root }, function()
+			local wins, played, sim = { a = 0, b = 0 }, 0, nil
+			local base = Rng.seed()
+			simBtn.Text = "Simulating..."
+			arenaLoop(function()
+				if not sim then
+					local seed = Rng.derive(base, played + 1)
+					sim = AIArena.startDuel({ seed = seed, a = exhibitionSide(ex.a, seed, 41), b = exhibitionSide(ex.b, seed, 42) }, ARENA_DEPS)
+				end
+				local w = AIArena.run(sim, 300)
+				if w then
+					wins[w] = wins[w] + 1
+					played = played + 1
+					sim = nil
+					if result.Parent then result.Text = string.format("Match %d / 10:   Left %d  -  %d Right", played, wins.a, wins.b) end
+				end
+				return played >= 10
+			end, function()
+				if not simBtn.Parent then return end
+				simBtn.Text = "Simulate 10 Matches"
+				local lead = (wins.a > wins.b) and "the left AI is stronger" or ((wins.b > wins.a) and "the right AI is stronger" or "dead even")
+				result.Text = string.format("10 matches:   Left %d  -  %d Right   (%s)", wins.a, wins.b, lead)
+			end)
+		end)
+	tip(simBtn, "Plays 10 matches in the background (new random decks / styles each time where set to AI / Random)")
+	result = UI.label({ Text = "", Name = "ArenaResult", Position = UDim2.new(0.1, 0, 0.9, 0), Size = UDim2.new(0.8, 0, 0.07, 0),
+		TextColor3 = Color3.fromRGB(255, 245, 170), TextStrokeTransparency = 0.2, Parent = root })
+end
+
+---------------------------------------------------------------- AI League
+local function leagueStatus(lg)
+	if lg.done then return "Finished!  Champion: " .. lg.champion.name end
+	return AIArena.roundName(lg, lg.round) .. "  -  " .. lg.played .. " / " .. lg.total .. " matches played"
+end
+
+local function watchLeagueMatch(lg, m)
+	local sim = AIArena.start(lg, m, ARENA_DEPS)
+	local na, nb = m.a.name .. " (" .. aiTag(m.a) .. ")", m.b.name .. " (" .. aiTag(m.b) .. ")"
+	watchSim(sim, "AI League " .. AIArena.roundName(lg, m.round) .. ": " .. m.a.name .. " vs " .. m.b.name, { a = na, b = nb }, function(w, ctx)
+		AIArena.finish(lg, m, w)
+		textLine(ctx.box, m.winner.name .. " wins!", 0.06, 0.2, 0.88, 0.12, Color3.fromRGB(255, 240, 150))
+		textLine(ctx.box, aiTag(m.winner) .. " beats " .. aiTag(m.loser), 0.06, 0.33, 0.88, 0.08)
+		local nxt = AIArena.nextMatch(lg)
+		if nxt then
+			ctx.button("Watch Next Match", 0.1, 0.53, 0.8, 0.18, function() watchLeagueMatch(lg, nxt) end)
+		else
+			textLine(ctx.box, "Champion: " .. lg.champion.name, 0.06, 0.42, 0.88, 0.08, Color3.fromRGB(200, 255, 220))
+		end
+		ctx.button("Back to League", 0.1, 0.75, 0.8, 0.18, function() showLeague() end)
+	end, function() showLeague() end)
+end
+
+showLeague = function()
+	setScreen()
+	arenaStop()
+	gradient(Color3.fromRGB(150, 170, 230), Color3.fromRGB(40, 50, 90))
+	header("AI LEAGUE", showArena)
+	local lg = state.league
+	if not lg then
+		UI.label({ Text = "Every AI gets a random name, level (Kitten to Mythic), playing style and its own deck from the capsules. "
+			.. "They play a knockout tournament on 3-minute matches; the bracket plays itself in the background, and you can watch any match.",
+			Position = UDim2.new(0.08, 0, 0.14, 0), Size = UDim2.new(0.84, 0, 0.16, 0), TextWrapped = true,
+			TextColor3 = Color3.new(1, 1, 1), TextStrokeTransparency = 0.3, Parent = root })
+		for i, n in ipairs(AIArena.SIZES) do
+			UI.button({ Text = n .. " AIs", Name = "League_" .. n, Position = UDim2.new(0.1 + (i - 1) * 0.2, 0, 0.42, 0), Size = UDim2.new(0.18, 0, 0.14, 0),
+				BackgroundColor3 = Color3.fromRGB(190, 210, 255), Parent = root }, function()
+					state.league = AIArena.newLeague(n, Rng.seed(), Data, Gacha)
+					AIArena.nextMatch(state.league)
+					showLeague()
+				end)
+		end
+		UI.label({ Text = "Bigger leagues take longer to simulate: about a second per match.", Position = UDim2.new(0.1, 0, 0.6, 0),
+			Size = UDim2.new(0.8, 0, 0.06, 0), TextColor3 = C.mint, Parent = root })
+		return
+	end
+	UI.button({ Text = "New League", Name = "LeagueNew", Position = UDim2.new(0.7, 0, 0.025, 0), Size = UDim2.new(0.15, 0, 0.07, 0),
+		BackgroundColor3 = C.panel, Parent = root }, function() arenaStop(); state.league = nil; showLeague() end)
+	local status = UI.label({ Text = "", Name = "LeagueStatus", Position = UDim2.new(0.02, 0, 0.1, 0), Size = UDim2.new(0.6, 0, 0.06, 0),
+		TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(255, 245, 170), TextStrokeTransparency = 0.2, Parent = root })
+	local listPanel = UI.panel({ Position = UDim2.new(0.02, 0, 0.17, 0), Size = UDim2.new(0.56, 0, 0.64, 0), Parent = root })
+	local list = UI.scroller({ Position = UDim2.new(0.01, 0, 0.02, 0), Size = UDim2.new(0.98, 0, 0.96, 0), Parent = listPanel })
+	UI.list(list, 4)
+	local side = UI.panel({ Position = UDim2.new(0.6, 0, 0.17, 0), Size = UDim2.new(0.38, 0, 0.64, 0), Parent = root })
+	local sideText = UI.label({ Text = "", Name = "LeagueTable", Position = UDim2.new(0.04, 0, 0.02, 0), Size = UDim2.new(0.92, 0, 0.96, 0),
+		TextWrapped = true, TextScaled = true, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, Parent = side })
+	local shownRound = nil
+	local rows = {}
+	local function render()
+		status.Text = leagueStatus(lg)
+		-- the round on show: the current one (or the final when it's over)
+		local r = lg.round
+		if shownRound ~= r then
+			shownRound = r
+			UI.clear(list)
+			rows = {}
+			local rh = rowHeight(list, 9)
+			for i, m in ipairs(lg.rounds[r]) do
+				local row = make("Frame", { LayoutOrder = i, Size = UDim2.new(1, -8, 0, rh), BackgroundTransparency = 1, Parent = list })
+				local lbl = UI.label({ Text = "", Size = UDim2.new(0.76, 0, 1, 0), TextXAlignment = Enum.TextXAlignment.Left, Parent = row })
+				local btn = UI.button({ Text = "Watch", Name = "Watch_" .. i, Position = UDim2.new(0.78, 0, 0.1, 0), Size = UDim2.new(0.21, 0, 0.8, 0),
+					BackgroundColor3 = Color3.fromRGB(150, 255, 190), Parent = row }, function()
+						if m.b and not m.winner then arenaStop(); watchLeagueMatch(lg, m) end
+					end)
+				rows[i] = { m = m, lbl = lbl, btn = btn }
+			end
+		end
+		for _, rw in ipairs(rows) do
+			local m = rw.m
+			if not m.b then
+				rw.lbl.Text = m.a.name .. "  (bye)"
+				rw.btn.Visible = false
+			elseif m.winner then
+				rw.lbl.Text = m.winner.name .. "  beat  " .. m.loser.name
+				rw.lbl.TextColor3 = C.ink
+				rw.btn.Visible = false
+			else
+				rw.lbl.Text = m.a.name .. " (" .. CatAI.describe(m.a) .. ")  vs  " .. m.b.name .. " (" .. CatAI.describe(m.b) .. ")"
+				rw.btn.Visible = true
+			end
+		end
+		local styles, levels = AIArena.styleTable(lg)
+		local lines = {}
+		if lg.done then
+			local c = lg.champion
+			local names = {}
+			for _, e in ipairs(c.lineup) do names[#names + 1] = catName(e[1], e[2]) end
+			lines[#lines + 1] = "CHAMPION: " .. c.name .. " - " .. aiTag(c)
+			lines[#lines + 1] = "Deck: " .. table.concat(names, ", ")
+			lines[#lines + 1] = ""
+		end
+		lines[#lines + 1] = "Wins by style:"
+		for _, s in ipairs(styles) do
+			if s.games > 0 then lines[#lines + 1] = string.format("  %s  %d-%d  (%d%%)", s.name, s.wins, s.games - s.wins, math.floor(s.rate * 100 + 0.5)) end
+		end
+		lines[#lines + 1] = "Wins by level:"
+		for _, s in ipairs(levels) do
+			if s.games > 0 then lines[#lines + 1] = string.format("  %s  %d-%d  (%d%%)", s.name, s.wins, s.games - s.wins, math.floor(s.rate * 100 + 0.5)) end
+		end
+		sideText.Text = table.concat(lines, "\n")
+	end
+	render()
+	-- simulate in the background until `stopAt(lg)` says so
+	local sim, running = nil, false
+	local buttons = {}
+	local function run(stopAt)
+		if running or lg.done then return end
+		running = true
+		local startRound = lg.round
+		arenaLoop(function()
+			if not sim then
+				local m = AIArena.nextMatch(lg)
+				if not m or stopAt(lg, startRound) then return true end
+				sim = AIArena.start(lg, m, ARENA_DEPS)
+			end
+			local w = AIArena.run(sim, 400)
+			if w then
+				AIArena.finish(lg, sim.match, w)
+				sim = nil
+				AIArena.nextMatch(lg)
+				if root.Parent and status.Parent then render() end
+				if lg.done or stopAt(lg, startRound) then return true end
+			end
+			return false
+		end, function()
+			running = false
+			sim = nil
+			if status.Parent then render() end
+		end)
+	end
+	local defs = {
+		{ "Next Match", "LeagueNext", function() local n = lg.played; run(function(l) return l.played > n end) end },
+		{ "Finish Round", "LeagueRound", function() run(function(l, r0) return l.round > r0 end) end },
+		{ "Finish League", "LeagueAll", function() run(function() return false end) end },
+		{ "Stop", "LeagueStop", function() arenaStop(); running = false; sim = nil end },
+	}
+	for i, d in ipairs(defs) do
+		buttons[i] = UI.button({ Text = d[1], Name = d[2], Position = UDim2.new(0.02 + (i - 1) * 0.245, 0, 0.84, 0), Size = UDim2.new(0.225, 0, 0.1, 0),
+			BackgroundColor3 = (i == 4) and C.panel or Color3.fromRGB(190, 210, 255), Parent = root }, d[3])
+	end
+end
+
+---------------------------------------------------------------- Stage Trials
+local function trialStage()
+	local t = state.trialPick or { ci = 1, mi = 1, si = 1 }
+	state.trialPick = t
+	local ch = Chapters[t.ci]
+	t.mi = math.max(1, math.min(t.mi, #ch.maps))
+	local map = ch.maps[t.mi]
+	t.si = math.max(1, math.min(t.si, #map.stages))
+	return map.stages[t.si], ch, map, t
+end
+
+local function watchTrial(tr, i)
+	local sim = AIArena.startTrial(tr, i, ARENA_DEPS)
+	local p = tr.players[i]
+	watchSim(sim, "Stage Trial: " .. p.name .. " (" .. aiTag(p) .. ")", { a = p.name .. " (" .. aiTag(p) .. ")" }, function(w, ctx)
+		local res = AIArena.finishTrial(tr, i, sim)
+		textLine(ctx.box, p.name .. (res.won and " cleared the stage!" or (res.timedOut and " ran out of time." or " lost.")), 0.06, 0.2, 0.88, 0.12,
+			res.won and Color3.fromRGB(255, 240, 150) or Color3.fromRGB(255, 200, 180))
+		textLine(ctx.box, aiTag(p) .. "  -  " .. math.floor(sim.frames / Config.FPS) .. " s", 0.06, 0.33, 0.88, 0.08)
+		ctx.button("Back to Trials", 0.1, 0.75, 0.8, 0.18, function() showTrials() end)
+	end, function() showTrials() end)
+end
+
+showTrials = function()
+	setScreen()
+	arenaStop()
+	gradient(Color3.fromRGB(150, 170, 230), Color3.fromRGB(40, 50, 90))
+	header("STAGE TRIALS", showArena)
+	local tr = state.trials
+	if not tr then
+		local stage, ch, map, t = trialStage()
+		UI.label({ Text = "Pick a story stage, then let a crowd of AIs (each with its own deck, level and style) try to clear it.",
+			Position = UDim2.new(0.08, 0, 0.12, 0), Size = UDim2.new(0.84, 0, 0.1, 0), TextWrapped = true,
+			TextColor3 = Color3.new(1, 1, 1), TextStrokeTransparency = 0.3, Parent = root })
+		local pick = {
+			{ "Chapter", ch.name, function(d) t.ci = ((t.ci - 1 + d) % #Chapters) + 1; t.mi, t.si = 1, 1 end },
+			{ "Map", t.mi .. ". " .. (map.name or ""), function(d) t.mi = ((t.mi - 1 + d) % #ch.maps) + 1; t.si = 1 end },
+			{ "Stage", t.si .. ". " .. (stage.name or ""), function(d) t.si = ((t.si - 1 + d) % #map.stages) + 1 end },
+		}
+		for i, pk in ipairs(pick) do
+			local y = 0.25 + (i - 1) * 0.11
+			UI.label({ Text = pk[1], Position = UDim2.new(0.1, 0, y, 0), Size = UDim2.new(0.12, 0, 0.08, 0), TextColor3 = Color3.new(1, 1, 1),
+				TextStrokeTransparency = 0.3, Parent = root })
+			UI.button({ Text = "<", Name = "Trial" .. pk[1] .. "Prev", Position = UDim2.new(0.23, 0, y, 0), Size = UDim2.new(0.06, 0, 0.08, 0),
+				BackgroundColor3 = C.panel, Parent = root }, function() pk[3](-1); showTrials() end)
+			UI.label({ Text = pk[2], Position = UDim2.new(0.3, 0, y, 0), Size = UDim2.new(0.5, 0, 0.08, 0), BackgroundTransparency = 0.2,
+				BackgroundColor3 = C.panel, Parent = root })
+			UI.button({ Text = ">", Name = "Trial" .. pk[1] .. "Next", Position = UDim2.new(0.81, 0, y, 0), Size = UDim2.new(0.06, 0, 0.08, 0),
+				BackgroundColor3 = C.panel, Parent = root }, function() pk[3](1); showTrials() end)
+		end
+		for i, n in ipairs(AIArena.TRIAL_SIZES) do
+			UI.button({ Text = n .. " AIs", Name = "Trials_" .. n, Position = UDim2.new(0.1 + (i - 1) * 0.2, 0, 0.64, 0), Size = UDim2.new(0.18, 0, 0.13, 0),
+				BackgroundColor3 = Color3.fromRGB(190, 210, 255), Parent = root }, function()
+					state.trials = AIArena.newTrials(n, Rng.seed(), stage, Data, Gacha,
+						{ title = ch.name .. " - " .. (map.name or ("Map " .. t.mi)) .. " - " .. (stage.name or ("Stage " .. t.si)) })
+					showTrials()
+				end)
+		end
+		UI.label({ Text = "Each attempt gets up to " .. math.floor(AIArena.TRIAL_FRAMES / Config.FPS / 60) .. " minutes of battle.",
+			Position = UDim2.new(0.1, 0, 0.8, 0), Size = UDim2.new(0.8, 0, 0.06, 0), TextColor3 = C.mint, Parent = root })
+		return
+	end
+	UI.button({ Text = "New Trials", Name = "TrialsNew", Position = UDim2.new(0.7, 0, 0.025, 0), Size = UDim2.new(0.15, 0, 0.07, 0),
+		BackgroundColor3 = C.panel, Parent = root }, function() arenaStop(); state.trials = nil; showTrials() end)
+	local status = UI.label({ Text = "", Name = "TrialsStatus", Position = UDim2.new(0.02, 0, 0.1, 0), Size = UDim2.new(0.96, 0, 0.06, 0),
+		TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(255, 245, 170), TextStrokeTransparency = 0.2, Parent = root })
+	local listPanel = UI.panel({ Position = UDim2.new(0.02, 0, 0.17, 0), Size = UDim2.new(0.56, 0, 0.64, 0), Parent = root })
+	local list = UI.scroller({ Position = UDim2.new(0.01, 0, 0.02, 0), Size = UDim2.new(0.98, 0, 0.96, 0), Parent = listPanel })
+	UI.list(list, 4)
+	local side = UI.panel({ Position = UDim2.new(0.6, 0, 0.17, 0), Size = UDim2.new(0.38, 0, 0.64, 0), Parent = root })
+	local sideText = UI.label({ Text = "", Name = "TrialsTable", Position = UDim2.new(0.04, 0, 0.02, 0), Size = UDim2.new(0.92, 0, 0.96, 0),
+		TextWrapped = true, TextScaled = true, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, Parent = side })
+	local rows = {}
+	local rh = rowHeight(list, 9)
+	for i, p in ipairs(tr.players) do
+		local row = make("Frame", { LayoutOrder = i, Size = UDim2.new(1, -8, 0, rh), BackgroundTransparency = 1, Parent = list })
+		local lbl = UI.label({ Text = "", Size = UDim2.new(0.76, 0, 1, 0), TextXAlignment = Enum.TextXAlignment.Left, Parent = row })
+		UI.button({ Text = "Watch", Name = "WatchTrial_" .. i, Position = UDim2.new(0.78, 0, 0.1, 0), Size = UDim2.new(0.21, 0, 0.8, 0),
+			BackgroundColor3 = Color3.fromRGB(150, 255, 190), Parent = row }, function() arenaStop(); watchTrial(tr, i) end)
+		rows[i] = lbl
+	end
+	local function render()
+		local st = AIArena.trialStats(tr)
+		status.Text = (tr.info and tr.info.title or "Stage") .. "   -   " .. st.tried .. " / " .. tr.n .. " tried, " .. st.cleared .. " cleared"
+		for i, p in ipairs(tr.players) do
+			local r = tr.results[i]
+			local res = r and (r.won and ("CLEAR " .. math.floor(r.frames / Config.FPS) .. "s") or (r.timedOut and "time up" or "lost")) or "-"
+			rows[i].Text = p.name .. " (" .. aiTag(p) .. ")   " .. res
+			rows[i].TextColor3 = (r and r.won) and Color3.fromRGB(30, 130, 60) or ((r and not r.won) and Color3.fromRGB(170, 60, 50) or C.ink)
+		end
+		local lines = {}
+		if st.fastest then lines[#lines + 1] = "Fastest clear: " .. st.fastest.name .. " (" .. aiTag(st.fastest) .. ") in " .. math.floor(st.fastestFrames / Config.FPS) .. " s" end
+		lines[#lines + 1] = "Clear rate by level:"
+		for _, s in ipairs(st.levels) do lines[#lines + 1] = string.format("  %s  %d / %d  (%d%%)", s.name, s.wins, s.games, math.floor(s.rate * 100 + 0.5)) end
+		lines[#lines + 1] = "Clear rate by style:"
+		for _, s in ipairs(st.styles) do lines[#lines + 1] = string.format("  %s  %d / %d  (%d%%)", s.name, s.wins, s.games, math.floor(s.rate * 100 + 0.5)) end
+		sideText.Text = table.concat(lines, "\n")
+	end
+	render()
+	local sim, running = nil, false
+	local function run(limit)
+		if running then return end
+		running = true
+		local goal = math.min(tr.n, tr.done + limit)
+		arenaLoop(function()
+			if not sim then
+				local nextI
+				for i = 1, tr.n do if not tr.results[i] then nextI = i; break end end
+				if not nextI or tr.done >= goal then return true end
+				sim = AIArena.startTrial(tr, nextI, ARENA_DEPS)
+			end
+			local w = AIArena.run(sim, 400)
+			if w then
+				AIArena.finishTrial(tr, sim.trial, sim)
+				sim = nil
+				if status.Parent then render() end
+				return tr.done >= goal
+			end
+			return false
+		end, function() running = false; sim = nil end)
+	end
+	local defs = {
+		{ "Run 1", "TrialsOne", function() run(1) end },
+		{ "Run 10", "TrialsTen", function() run(10) end },
+		{ "Run All", "TrialsAll", function() run(tr.n) end },
+		{ "Stop", "TrialsStop", function() arenaStop(); running = false; sim = nil end },
+	}
+	for i, d in ipairs(defs) do
+		UI.button({ Text = d[1], Name = d[2], Position = UDim2.new(0.02 + (i - 1) * 0.245, 0, 0.84, 0), Size = UDim2.new(0.225, 0, 0.1, 0),
+			BackgroundColor3 = (i == 4) and C.panel or Color3.fromRGB(190, 210, 255), Parent = root }, d[3])
+	end
 end
 
 ---------------------------------------------------------------- daily challenge (v7)

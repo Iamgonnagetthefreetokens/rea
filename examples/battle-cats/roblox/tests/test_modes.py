@@ -46,6 +46,7 @@ G.Roguelike = load(L, ROOT / "Roguelike.lua")
 G.Rng = load(L, ROOT / "Rng.lua")
 G.CatAI = load(L, ROOT / "CatAI.lua")
 G.Combos = load(L, ROOT / "Combos.lua")
+G.AIArena = load(L, ROOT / "AIArena.lua")
 G.Versus = load(L, ROOT / "Versus.lua")
 G.VersusAI = load(L, ROOT / "VersusAI.lua")
 G.VersusModes = load(L, ROOT / "VersusModes.lua")
@@ -151,6 +152,63 @@ check(rr["take"] and rr["noRetake"] and rr["atk"] == 15, "a relic is taken once 
 check(rr["lives"] == 2 and rr["lose1"] and rr["lose2"] and not rr["lose3"], "lives let you retry lost waves, then the run ends")
 check(rr["same"], "a saved run loads back the same")
 check(rr["dmg1"] > rr["dmg0"], "Sharp Claws really adds damage in battle (%s vs %s)" % (rr["dmg1"], rr["dmg0"]))
+
+# ------------------------------------------------------------------ AI Arena (v11)
+print("AI Arena")
+ar = L.execute("""return function()
+local deps = { Battle = Battle, Config = Config, Data = Data, Versus = Versus }
+local lg = AIArena.newLeague(4, 4242, Data, Gacha)
+local out = { players = #lg.players, rounds = lg.roundCount, log = {} }
+local styles = {}
+for _, p in ipairs(lg.players) do styles[p.style] = true; if #p.lineup < 5 then out.short = true end end
+local guard = 0
+while true do
+  local m = AIArena.nextMatch(lg)
+  if not m then break end
+  guard = guard + 1; if guard > 10 then break end
+  local sim = AIArena.start(lg, m, deps)
+  local w
+  repeat w = AIArena.run(sim, 600) until w
+  out.log[#out.log + 1] = m.a.name .. " vs " .. m.b.name .. " -> " .. (w == "a" and m.a.name or m.b.name) .. " (" .. math.floor(sim.frames / 30) .. "s)"
+  if guard == 1 then
+    local again = AIArena.start(lg, m, deps)
+    local w2
+    repeat w2 = AIArena.run(again, 1000) until w2
+    out.replay = (w2 == w) and (again.frames == sim.frames)
+  end
+  AIArena.finish(lg, m, w)
+end
+out.done, out.champ, out.played = lg.done, lg.champion and lg.champion.name, lg.played
+local st = AIArena.styleTable(lg)
+out.styleRows = #st
+return out
+end""")()
+for line in ar["log"].values():
+    print("     " + line)
+check(ar["players"] == 4 and ar["rounds"] == 2 and not ar["short"], "a league of 4 AIs with their own decks, 2 rounds")
+check(ar["done"] and ar["played"] == 3 and ar["champ"], "the league plays every match and crowns a champion: " + str(ar["champ"]))
+check(ar["replay"], "a watched match plays out exactly like the simulated one (seeded)")
+check(ar["styleRows"] >= 1, "win rates by playing style")
+
+tr = L.execute("""return function()
+local deps = { Battle = Battle, Config = Config, Data = Data, Versus = Versus }
+local stage = Chapters[1].maps[1].stages[3]
+local tr = AIArena.newTrials(6, 99, stage, Data, Gacha)
+local frames = {}
+for i = 1, 6 do
+  local sim = AIArena.startTrial(tr, i, deps)
+  repeat until AIArena.run(sim, 900)
+  AIArena.finishTrial(tr, i, sim)
+  frames[i] = sim.frames
+end
+local again = AIArena.startTrial(tr, 2, deps)
+repeat until AIArena.run(again, 900)
+local st = AIArena.trialStats(tr)
+return { cleared = st.cleared, tried = st.tried, same = again.frames == frames[2], fast = st.fastestFrames or -1, rows = #st.levels }
+end""")()
+check(tr["tried"] == 6 and tr["cleared"] >= 3 and tr["rows"] >= 1,
+      f"Stage Trials: {tr['cleared']} of {tr['tried']} AIs clear an early story stage (fastest {tr['fast'] // 30}s)")
+check(tr["same"], "a watched trial replays exactly")
 
 # a whole run with a simple player: waves, levelling and evolving between them
 run_bot = L.execute("""

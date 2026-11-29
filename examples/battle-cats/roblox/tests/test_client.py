@@ -629,6 +629,55 @@ def main() -> int:
     say("meta team: " .. metaN .. " cats (owned " .. owned .. "), note shown " .. tostring(hasText("Meta team set")))
     M.meta10 = metaN == math.min(10, owned) and hasText("Meta team set")
     one("Back"); frames(1)
+    collectgarbage("collect")
+    -- v11 AI ARENA: an exhibition with a picked deck, the AI League and Stage Trials
+    local function byName(n) return M.findAll(gui, function(c) return c.Name == n end)[1] end
+    local function clickName(n) local b = byName(n); if not b then error("no element named " .. n) end; M.click(b); M.runTasks(0) end
+    one("AI ARENA"); frames(1)
+    one("Exhibition"); frames(1)
+    clickName("ArenaLevel_a")
+    local lvText = byName("ArenaLevel_a").Text
+    clickName("ArenaPick_b"); frames(2)
+    local freeLv = hasText("All cats Lv 30")
+    local rf = byName("RarityFilter")
+    clickName("RarityFilter"); frames(1)
+    local rfText = byName("RarityFilter").Text
+    one("Done"); frames(1)
+    local deckText = byName("ArenaDeck_b").Text
+    one("Watch Match"); M.runTasks(0)
+    local deployed0 = M.lastBattle and #M.lastBattle.units or -1
+    got, n = play(30 * 60 * 2, { "Watch Again" })
+    if not got then forceEnd("win"); got, n = play(300, { "Watch Again" }) end
+    local spectated = hasText("MATCH OVER") and hasText("wins!")
+    say("arena exhibition: level '" .. lvText .. "', picked deck '" .. deckText .. "', free levels " .. tostring(freeLv) ..
+      ", rarity filter '" .. rfText .. "', ended " .. tostring(got) .. ", spectator result " .. tostring(spectated))
+    M.arenaExhibition = lvText:find("Champion") ~= nil and deckText:find("Picked") ~= nil and freeLv and rf ~= nil
+      and rfText:find("Normal") ~= nil and got == "Watch Again" and spectated
+    one("Back"); frames(1); one("Back"); frames(1)
+    one("AI League"); frames(1)
+    one("32 AIs"); frames(1)
+    one("Next Match"); frames(1)
+    local st1 = byName("LeagueStatus").Text
+    local w
+    for i = 1, 16 do local b = byName("Watch_" .. i); if b and b.Visible then w = b; break end end
+    M.click(w); M.runTasks(0)
+    frames(30, 1/30); forceEnd("lose")
+    got = play(300, { "Back to League" })
+    local beat = hasText(" beats ")
+    one("Back to League"); frames(1)
+    local st2 = byName("LeagueStatus").Text
+    local tbl = byName("LeagueTable").Text
+    say("arena league: '" .. st1 .. "' -> '" .. st2 .. "', table has styles " .. tostring(tbl:find("Wins by style") ~= nil))
+    M.arenaLeague = st1:find("1 / 31") ~= nil and st2:find("2 / 31") ~= nil and beat and tbl:find("Wins by level") ~= nil
+    one("Back"); frames(1)
+    one("Stage Trials"); frames(1)
+    one("16 AIs"); frames(1)
+    one("Run 1"); frames(1)
+    local ts = byName("TrialsStatus").Text
+    say("stage trials: " .. ts)
+    M.arenaTrials = ts:find("1 / 16 tried") ~= nil
+    one("Back"); frames(1); one("Back"); frames(1)
+
     BattleMod.new = origNew
     say("instances created " .. M.instances .. ", alive " .. M.alive)
     local SA = require(M.service("ReplicatedStorage").BattleCats.SpriteAtlas)
@@ -656,7 +705,9 @@ def main() -> int:
                        ("rankedAI", "ranked vs the computer did not work"), ("leaderboard", "the leaderboard did not show the player"),
                        ("rankedOnline", "online ranked did not work"), ("status10", "the Cat vs Cat queue info did not show"),
                        ("room10", "the private room did not work"), ("meta10", "Meta Team did not work"),
-                       ("teamOwnedOnly", "the team editor offered cats you don't own"), ("combosWindow", "the Cat Combos window did not open")):
+                       ("teamOwnedOnly", "the team editor offered cats you don't own"), ("combosWindow", "the Cat Combos window did not open"),
+                       ("arenaExhibition", "the AI Arena exhibition did not work"), ("arenaLeague", "the AI League did not work"),
+                       ("arenaTrials", "Stage Trials did not work")):
         if not M[flag]:
             print("FAIL:", what)
             return 1
