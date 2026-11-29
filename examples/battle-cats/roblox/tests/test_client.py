@@ -632,7 +632,10 @@ def main() -> int:
     collectgarbage("collect")
     -- v11 AI ARENA: an exhibition with a picked deck, the AI League and Stage Trials
     local function byName(n) return M.findAll(gui, function(c) return c.Name == n end)[1] end
-    local function clickName(n) local b = byName(n); if not b then error("no element named " .. n) end; M.click(b); M.runTasks(0) end
+    local function clickName(n)
+      local b = byName(n); if not b then error("no element named " .. n) end; M.click(b); M.runTasks(0)
+      local yes = byName("ConfirmYes"); if yes then M.click(yes); M.runTasks(0) end
+    end
     one("AI ARENA"); frames(1)
     one("Exhibition"); frames(1)
     clickName("ArenaLevel_a")
@@ -678,6 +681,34 @@ def main() -> int:
     M.arenaTrials = ts:find("1 / 16 tried") ~= nil
     one("Back"); frames(1); one("Back"); frames(1)
 
+    collectgarbage("collect")
+    -- v11 STAGE MAKER: build a stage, save it, play it, share it and import the code
+    one("STAGE MAKER"); frames(1)
+    one("New Stage"); frames(2)
+    clickName("AddEnemy_0"); frames(1)
+    clickName("EnemyMag_2"); clickName("EnemyCount_2"); clickName("StageBase")
+    local magText = byName("EnemyMag_2").Text
+    one("Save"); frames(1)
+    local saved = prof().custom and #prof().custom or 0
+    clickName("PlayCustom_1"); M.runTasks(0)
+    got = play(30 * 60 * 2, { "Try Again" })
+    if not got then forceEnd("win"); got = play(300, { "Try Again" }) end
+    local customResult = got == "Try Again" and (hasText("Stage cleared!") or hasText("Defeated"))
+    one("Back"); frames(1)
+    clickName("EditCustom_1"); frames(2)
+    clickName("ShareStage")
+    local code = byName("ShareCode").Text
+    one("Back"); frames(1)
+    byName("ImportCode").Text = code
+    clickName("ImportStage"); frames(1)
+    local afterImport = #prof().custom
+    clickName("DeleteCustom_2"); frames(1)
+    say("stage maker: saved " .. saved .. " (enemy strength " .. magText .. "), played " .. tostring(got) .. ", code " .. code ..
+      ", after import " .. afterImport .. ", after delete " .. #prof().custom)
+    M.stageMaker = saved == 1 and magText == "150%" and customResult and code:sub(1, 5) == "BCS1:" and afterImport == 2 and #prof().custom == 1
+      and #prof().custom[1].en == 2
+    one("Back"); frames(1)
+
     BattleMod.new = origNew
     say("instances created " .. M.instances .. ", alive " .. M.alive)
     local SA = require(M.service("ReplicatedStorage").BattleCats.SpriteAtlas)
@@ -707,7 +738,7 @@ def main() -> int:
                        ("room10", "the private room did not work"), ("meta10", "Meta Team did not work"),
                        ("teamOwnedOnly", "the team editor offered cats you don't own"), ("combosWindow", "the Cat Combos window did not open"),
                        ("arenaExhibition", "the AI Arena exhibition did not work"), ("arenaLeague", "the AI League did not work"),
-                       ("arenaTrials", "Stage Trials did not work")):
+                       ("arenaTrials", "Stage Trials did not work"), ("stageMaker", "the Stage Maker did not work")):
         if not M[flag]:
             print("FAIL:", what)
             return 1

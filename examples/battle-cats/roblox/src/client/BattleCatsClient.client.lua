@@ -37,6 +37,7 @@ local Rng = require(BC:WaitForChild("Rng"))
 local CatAI = require(BC:WaitForChild("CatAI"))
 local Combos = require(BC:WaitForChild("Combos"))
 local AIArena = require(BC:WaitForChild("AIArena"))
+local StageMaker = require(BC:WaitForChild("StageMaker"))
 local DataFolder = BC:WaitForChild("Data")
 local Data = { Cats = require(DataFolder:WaitForChild("Cats")), Enemies = require(DataFolder:WaitForChild("Enemies")) }
 local Backgrounds = require(DataFolder:WaitForChild("Backgrounds"))
@@ -179,6 +180,7 @@ local showGuide, showEndless, showDaily
 local showGachaHub, showPullResults, showTeams, showRaids
 local showPowerUp, showRanked, showAdvice, showRoom
 local showArena, showExhibition, showLeague, showTrials
+local showStageMaker, showStageEditor
 
 ---------------------------------------------------------------- account (v8): your real cats, teams and Cat Food
 -- The server keeps the profile (ServerScriptService.BattleCatsProfiles) and checks everything; with no
@@ -504,6 +506,7 @@ showTitle = function()
 		{ "RANKED", Color3.fromRGB(255, 205, 130), function() showRanked(showTitle) end, "Climb the Cat vs Cat ladder - online or vs the computer" },
 		{ "LINEUP", C.panel, function() editActiveTeam(showTitle) end, "Your active team: the 10 cats you take into Story, Endless, Daily and Cat vs Cat" },
 		{ "AI ARENA", Color3.fromRGB(190, 205, 255), function() showArena() end, "Watch computer players battle: exhibitions, a 256-AI league and stage trials" },
+		{ "STAGE MAKER", Color3.fromRGB(255, 215, 170), function() showStageMaker() end, "Build your own stages, play them and share them with a code" },
 	}
 	local badges = {
 		["DAILY CHALLENGE"] = (p.daily ~= today) and "!" or nil,
@@ -512,7 +515,7 @@ showTitle = function()
 		["MY CATS & TEAMS"] = (ready > 0) and tostring(ready) or nil,
 		["POWER UP"] = (Progression.powerReady(p) > 0) and tostring(Progression.powerReady(p)) or nil,
 	}
-	local cols, w, gapX, h, gapY, y0 = 5, 0.17, 0.012, 0.085, 0.018, 0.465
+	local cols, w, gapX, h, gapY, y0 = 4, 0.2, 0.015, 0.074, 0.012, 0.455
 	for i, m in ipairs(TITLE_MODES) do
 		local c, r = (i - 1) % cols, math.floor((i - 1) / cols)
 		-- (a short last row is centred)
@@ -3748,6 +3751,220 @@ showTrials = function()
 		UI.button({ Text = d[1], Name = d[2], Position = UDim2.new(0.02 + (i - 1) * 0.245, 0, 0.84, 0), Size = UDim2.new(0.225, 0, 0.1, 0),
 			BackgroundColor3 = (i == 4) and C.panel or Color3.fromRGB(190, 210, 255), Parent = root }, d[3])
 	end
+end
+
+---------------------------------------------------------------- Stage Maker (v11): your own stages, saved on your profile
+
+local function enemyName(id)
+	local e = Data.Enemies[id]
+	return e and e.n or ("Enemy " .. tostring(id))
+end
+
+-- every castle the story uses (so the art exists)
+local CASTLES = nil
+local function castleList()
+	if CASTLES then return CASTLES end
+	local seen, list = {}, {}
+	for _, ch in ipairs(Chapters) do
+		for _, m in ipairs(ch.maps) do
+			for _, st in ipairs(m.stages) do
+				if st.castle and not seen[st.castle] then seen[st.castle] = true; list[#list + 1] = st.castle end
+			end
+		end
+	end
+	table.sort(list)
+	CASTLES = list
+	return list
+end
+local BG_COUNT = nil
+local function bgCount()
+	if BG_COUNT then return BG_COUNT end
+	local ok, bgs = pcall(function() return require(DataFolder:WaitForChild("Backgrounds")) end)
+	local n = 0
+	if ok and type(bgs) == "table" then while bgs[n] do n = n + 1 end end
+	BG_COUNT = math.max(1, n)
+	return BG_COUNT
+end
+
+local function playCustom(c, back, again)
+	local st = StageMaker.toStage(c, Config)
+	startBattle(nil, nil, nil, { stage = st, title = "Custom: " .. c.n, quit = back, retry = again,
+		onResult = function(ctx)
+			textLine(ctx.box, ctx.win and "Stage cleared!" or "Defeated...", 0.06, 0.2, 0.88, 0.12,
+				ctx.win and Color3.fromRGB(255, 240, 150) or Color3.fromRGB(255, 200, 180))
+			textLine(ctx.box, "Custom stages give no rewards - they're for fun and for testing your team.", 0.06, 0.33, 0.88, 0.08)
+			ctx.button("Try Again", 0.1, 0.53, 0.8, 0.18, again)
+			ctx.button("Back", 0.1, 0.75, 0.8, 0.18, back)
+		end })
+end
+
+showStageMaker = function()
+	setScreen()
+	gradient(Color3.fromRGB(255, 220, 170), Color3.fromRGB(150, 90, 50))
+	header("STAGE MAKER", showTitle)
+	local p = profile()
+	local list = p.custom or {}
+	UI.label({ Text = "Build your own stages: pick the enemies, their strength and timing, the base and the field. "
+		.. "Saved on your profile (" .. #list .. " / " .. Progression.CUSTOM_MAX .. "). Share a stage with its code.",
+		Position = UDim2.new(0.04, 0, 0.11, 0), Size = UDim2.new(0.92, 0, 0.1, 0), TextWrapped = true,
+		TextColor3 = Color3.new(1, 1, 1), TextStrokeTransparency = 0.3, Parent = root })
+	local panel = UI.panel({ Position = UDim2.new(0.04, 0, 0.23, 0), Size = UDim2.new(0.6, 0, 0.72, 0), Parent = root })
+	local scroll = UI.scroller({ Position = UDim2.new(0.02, 0, 0.02, 0), Size = UDim2.new(0.96, 0, 0.96, 0), Parent = panel })
+	UI.list(scroll, 4)
+	local rh = rowHeight(scroll, 7)
+	if #list == 0 then
+		UI.label({ Text = "No stages yet - press New Stage.", Size = UDim2.new(1, -8, 0, rh), TextColor3 = C.muted, Parent = scroll })
+	end
+	for i, c in ipairs(list) do
+		local row = make("Frame", { LayoutOrder = i, Size = UDim2.new(1, -8, 0, rh), BackgroundTransparency = 1, Parent = scroll })
+		UI.label({ Text = c.n .. "  (" .. #c.en .. " enemies, base " .. UI.formatShort(c.hp) .. ")", Size = UDim2.new(0.5, 0, 1, 0),
+			TextXAlignment = Enum.TextXAlignment.Left, Parent = row })
+		UI.button({ Text = "Play", Name = "PlayCustom_" .. i, Position = UDim2.new(0.51, 0, 0.1, 0), Size = UDim2.new(0.15, 0, 0.8, 0),
+			BackgroundColor3 = Color3.fromRGB(150, 255, 190), Parent = row }, function()
+				local function again() playCustom(c, showStageMaker, again) end
+				again()
+			end)
+		UI.button({ Text = "Edit", Name = "EditCustom_" .. i, Position = UDim2.new(0.67, 0, 0.1, 0), Size = UDim2.new(0.15, 0, 0.8, 0),
+			BackgroundColor3 = C.panel, Parent = row }, function() showStageEditor(i, StageMaker.copy(c)) end)
+		UI.button({ Text = "Delete", Name = "DeleteCustom_" .. i, Position = UDim2.new(0.83, 0, 0.1, 0), Size = UDim2.new(0.16, 0, 0.8, 0),
+			BackgroundColor3 = Color3.fromRGB(255, 190, 180), Parent = row }, function()
+				UI.confirm(root, "Delete \"" .. c.n .. "\"?", "Delete", function()
+					serverCall("saveStage", i, nil)
+					showStageMaker()
+				end)
+			end)
+	end
+	local newBtn = UI.button({ Text = "New Stage", Name = "NewStage", Position = UDim2.new(0.67, 0, 0.23, 0), Size = UDim2.new(0.29, 0, 0.12, 0),
+		BackgroundColor3 = Color3.fromRGB(255, 225, 140), Parent = root }, function()
+			if #list >= Progression.CUSTOM_MAX then toast("You have " .. Progression.CUSTOM_MAX .. " stages - delete one first", C.red, 3); return end
+			showStageEditor(0, StageMaker.new())
+		end)
+	tip(newBtn, "Start a new stage")
+	UI.label({ Text = "Import a share code:", Position = UDim2.new(0.67, 0, 0.4, 0), Size = UDim2.new(0.29, 0, 0.06, 0),
+		TextColor3 = Color3.new(1, 1, 1), TextStrokeTransparency = 0.3, Parent = root })
+	local box = make("TextBox", { Name = "ImportCode", PlaceholderText = "BCS1:...", Text = "", Font = UI.Font, TextScaled = true, ClearTextOnFocus = false,
+		BackgroundColor3 = C.panel, Position = UDim2.new(0.67, 0, 0.47, 0), Size = UDim2.new(0.29, 0, 0.09, 0), Parent = root }, { UI.corner(0.2), UI.stroke(2) })
+	UI.button({ Text = "Import", Name = "ImportStage", Position = UDim2.new(0.67, 0, 0.58, 0), Size = UDim2.new(0.29, 0, 0.1, 0),
+		BackgroundColor3 = C.panel, Parent = root }, function()
+			local c = StageMaker.decode(box.Text)
+			if not c then toast("That code doesn't look right", C.red, 3); return end
+			if #list >= Progression.CUSTOM_MAX then toast("You have " .. Progression.CUSTOM_MAX .. " stages - delete one first", C.red, 3); return end
+			local ok = serverCall("saveStage", 0, c)
+			if ok then toast("Imported \"" .. c.n .. "\"", C.green, 3) else toast("That stage couldn't be imported", C.red, 3) end
+			showStageMaker()
+		end)
+end
+
+showStageEditor = function(idx, c)
+	setScreen()
+	gradient(Color3.fromRGB(255, 220, 170), Color3.fromRGB(150, 90, 50))
+	header(idx > 0 and "EDIT STAGE" or "NEW STAGE", showStageMaker)
+	local again = function() showStageEditor(idx, c) end
+	local nameBox = make("TextBox", { Name = "StageName", Text = c.n, Font = UI.Font, TextScaled = true, ClearTextOnFocus = false,
+		BackgroundColor3 = C.panel, Position = UDim2.new(0.04, 0, 0.11, 0), Size = UDim2.new(0.3, 0, 0.07, 0), Parent = root }, { UI.corner(0.2), UI.stroke(2) })
+	nameBox:GetPropertyChangedSignal("Text"):Connect(function() c.n = nameBox.Text:sub(1, 24) end)
+	-- the field: base, length, enemy limit, background, castle
+	local settings = {
+		{ "Base", function() return "Base HP " .. UI.formatShort(c.hp) end, function() c.hp = StageMaker.cycle(StageMaker.HP, c.hp) end },
+		{ "Len", function() return "Length " .. c.len end, function() c.len = StageMaker.cycle(StageMaker.LEN, c.len) end },
+		{ "Lim", function() return (c.lim > 0) and ("Max " .. c.lim .. " enemies") or "No enemy limit" end, function() c.lim = StageMaker.cycle(StageMaker.LIM, c.lim) end },
+		{ "Bg", function() return "Background " .. c.bg end, function() c.bg = (c.bg + 1) % bgCount() end },
+		{ "Castle", function() return "Castle " .. c.castle end, function()
+			local l = castleList(); local at = 0
+			for i, k in ipairs(l) do if k == c.castle then at = i end end
+			c.castle = l[(at % #l) + 1]
+		end },
+	}
+	for i, s in ipairs(settings) do
+		local b
+		b = UI.button({ Text = s[2](), Name = "Stage" .. s[1], Position = UDim2.new(0.36 + (i - 1) * 0.122, 0, 0.11, 0), Size = UDim2.new(0.115, 0, 0.07, 0),
+			BackgroundColor3 = C.panel, Parent = root }, function() s[3](); b.Text = s[2]() end)
+	end
+	-- the enemy rows
+	local rowsPanel = UI.panel({ Position = UDim2.new(0.02, 0, 0.2, 0), Size = UDim2.new(0.6, 0, 0.66, 0), Parent = root })
+	UI.label({ Text = "Enemy          Strength   Starts   Every   How many   Boss", Position = UDim2.new(0.02, 0, 0.01, 0), Size = UDim2.new(0.96, 0, 0.06, 0),
+		TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = C.muted, Parent = rowsPanel })
+	local rowH = 0.088
+	for i, e in ipairs(c.en) do
+		local y = 0.08 + (i - 1) * (rowH + 0.003)
+		UI.label({ Text = enemyName(e[1]), Position = UDim2.new(0.01, 0, y, 0), Size = UDim2.new(0.25, 0, rowH, 0), TextXAlignment = Enum.TextXAlignment.Left, Parent = rowsPanel })
+		local cells = {
+			{ "Mag", function() return e[2] .. "%" end, function() e[2] = StageMaker.cycle(StageMaker.MAG, e[2]) end, 0.27, 0.12 },
+			{ "First", function() return e[3] .. "s" end, function() e[3] = StageMaker.cycle(StageMaker.FIRST, e[3]) end, 0.4, 0.1 },
+			{ "Every", function() return e[4] .. "s" end, function() e[4] = StageMaker.cycle(StageMaker.EVERY, e[4]) end, 0.51, 0.1 },
+			{ "Count", function() return (e[5] == 0) and "endless" or ("x" .. e[5]) end, function() e[5] = StageMaker.cycle(StageMaker.COUNT, e[5]) end, 0.62, 0.13 },
+			{ "Boss", function() return e[6] and "BOSS" or "-" end, function() e[6] = not e[6] end, 0.76, 0.1 },
+		}
+		for _, cell in ipairs(cells) do
+			local b
+			b = UI.button({ Text = cell[2](), Name = "Enemy" .. cell[1] .. "_" .. i, Position = UDim2.new(cell[4], 0, y, 0), Size = UDim2.new(cell[5], 0, rowH, 0),
+				BackgroundColor3 = C.panel, Parent = rowsPanel }, function() cell[3](); b.Text = cell[2]() end)
+		end
+		UI.button({ Text = "X", Name = "EnemyRemove_" .. i, Position = UDim2.new(0.87, 0, y, 0), Size = UDim2.new(0.1, 0, rowH, 0),
+			BackgroundColor3 = Color3.fromRGB(255, 190, 180), Parent = rowsPanel }, function() table.remove(c.en, i); again() end)
+	end
+	if #c.en == 0 then
+		UI.label({ Text = "Add enemies from the list on the right.", Position = UDim2.new(0.02, 0, 0.1, 0), Size = UDim2.new(0.96, 0, 0.08, 0),
+			TextColor3 = C.muted, Parent = rowsPanel })
+	end
+	-- enemy picker
+	local search = make("TextBox", { PlaceholderText = "Search enemies", Text = state.stageSearch or "", Font = UI.Font, TextScaled = true, ClearTextOnFocus = false,
+		BackgroundColor3 = C.panel, Position = UDim2.new(0.64, 0, 0.2, 0), Size = UDim2.new(0.34, 0, 0.07, 0), Parent = root }, { UI.corner(0.2), UI.stroke(2) })
+	local pickPanel = UI.panel({ Position = UDim2.new(0.64, 0, 0.28, 0), Size = UDim2.new(0.34, 0, 0.58, 0), Parent = root })
+	local pick = UI.scroller({ Position = UDim2.new(0.02, 0, 0.02, 0), Size = UDim2.new(0.96, 0, 0.96, 0), Parent = pickPanel })
+	UI.list(pick, 3)
+	local ids = {}
+	for id, en in pairs(Data.Enemies) do if en.n and en.n ~= "" then ids[#ids + 1] = id end end
+	table.sort(ids)
+	local function renderPick()
+		UI.clear(pick)
+		local q = string.lower(search.Text)
+		state.stageSearch = search.Text
+		local rh, shown = rowHeight(pick, 9), 0
+		for _, id in ipairs(ids) do
+			local en = Data.Enemies[id]
+			if q == "" or string.find(string.lower(en.n), q, 1, true) then
+				shown = shown + 1
+				if shown > 200 then break end
+				UI.button({ Text = en.n .. "  (HP " .. UI.formatShort(en.s[1]) .. ")", Name = "AddEnemy_" .. id, LayoutOrder = shown,
+					Size = UDim2.new(1, -8, 0, rh), BackgroundColor3 = C.panel, Parent = pick }, function()
+						if #c.en >= StageMaker.MAX_ENEMIES then toast("A stage can have " .. StageMaker.MAX_ENEMIES .. " enemy rows", C.red, 3); return end
+						c.en[#c.en + 1] = { id, 100, 0, 6, 0, false }
+						again()
+					end)
+			end
+		end
+	end
+	search:GetPropertyChangedSignal("Text"):Connect(renderPick)
+	task.defer(renderPick)
+	-- save / test / share
+	local function save()
+		local ok, at = serverCall("saveStage", idx, c)
+		if ok then
+			idx = tonumber(at) or idx
+			toast("Saved \"" .. c.n .. "\"", C.green, 2)
+		else
+			toast((at == "full") and "You have the most stages already" or "Couldn't save that stage", C.red, 3)
+		end
+		return ok
+	end
+	UI.button({ Text = "Save", Name = "SaveStage", Position = UDim2.new(0.02, 0, 0.88, 0), Size = UDim2.new(0.22, 0, 0.1, 0),
+		BackgroundColor3 = Color3.fromRGB(150, 255, 190), Parent = root }, function() if save() then showStageMaker() end end)
+	UI.button({ Text = "Test Play", Name = "TestStage", Position = UDim2.new(0.26, 0, 0.88, 0), Size = UDim2.new(0.22, 0, 0.1, 0),
+		BackgroundColor3 = Color3.fromRGB(255, 225, 140), Parent = root }, function()
+			if #c.en == 0 then toast("Add at least one enemy first", C.red, 3); return end
+			local function test() playCustom(c, again, test) end
+			test()
+		end)
+	local codeBox
+	UI.button({ Text = "Share Code", Name = "ShareStage", Position = UDim2.new(0.5, 0, 0.88, 0), Size = UDim2.new(0.18, 0, 0.1, 0),
+		BackgroundColor3 = C.panel, Parent = root }, function()
+			codeBox.Text = StageMaker.encode(c)
+			codeBox.Visible = true
+		end)
+	codeBox = make("TextBox", { Name = "ShareCode", Text = "", Visible = false, Font = UI.Font, TextScaled = true, ClearTextOnFocus = false,
+		TextEditable = false, BackgroundColor3 = C.panel, Position = UDim2.new(0.7, 0, 0.88, 0), Size = UDim2.new(0.28, 0, 0.1, 0), Parent = root },
+		{ UI.corner(0.2), UI.stroke(2) })
 end
 
 ---------------------------------------------------------------- daily challenge (v7)

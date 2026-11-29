@@ -500,6 +500,46 @@ check(abs(lua("rngShare") - 0.05) < 0.01, "5%% Uber rolls come out at about 5%% 
 check(lua("nFirst") >= 36, "nearby seeds give different first rolls (%d of 40 banners)" % lua("nFirst"))
 check(lua("Rng.seed()") != lua("Rng.seed()"), "every match gets a new seed")
 
+# Stage Maker: share codes, server checks, and the stage really plays
+G.StageMaker = load(L, ROOT / "StageMaker.lua")
+L.execute("""
+  local c = StageMaker.new()
+  c.n = "Doge Party!"; c.hp = 30000; c.len = 3000
+  c.en = { { 0, 200, 0, 4, 0, false }, { 3, 100, 10, 15, 3, false }, { 4, 300, 30, 30, 1, true } }
+  local code = StageMaker.encode(c)
+  smCode = code
+  local back = StageMaker.decode(code)
+  smSame = back and back.n == "Doge Party" and back.hp == 30000 and #back.en == 3 and back.en[3][6] == true and back.en[2][5] == 3
+  smBad = StageMaker.decode("hello") == nil and StageMaker.decode("BCS1:x~1.2") == nil
+  local pp = P.new()
+  local ok, idx = P.act(pp, "saveStage", 0, nil, 0, back)
+  smSaved = ok and pp.custom[1] ~= nil and pp.custom[1].en[3][1] == 4
+  -- a bad stage is cleaned by the server: unknown enemies dropped, numbers clamped
+  P.act(pp, "saveStage", 0, nil, 0, { n = "x", hp = -5, len = 99999, en = { { 999999, 100, 0, 5, 1, false }, { 0, 100000, 0, 5, 1, false } } })
+  smClean = pp.custom[2] and pp.custom[2].hp == 1000 and pp.custom[2].len == 6000 and #pp.custom[2].en == 1 and pp.custom[2].en[1][2] == 10000
+  for i = 3, 20 do P.act(pp, "saveStage", 0, nil, 0, c) end
+  smMax = #pp.custom == P.CUSTOM_MAX
+  P.act(pp, "saveStage", 0, nil, 1, nil)
+  smDel = #pp.custom == P.CUSTOM_MAX - 1
+  -- play it: Doges arrive, a strong lineup wins
+  local st = StageMaker.toStage(pp.custom[1], Config)
+  local b = Battle.new({ config = Config, data = Data, stage = st, lineup = { { 0, 3, 40 }, { 1, 3, 40 }, { 2, 3, 40 }, { 3, 3, 40 } } })
+  local seen, f = {}, 0
+  while not b.result and f < 30 * 60 * 4 do
+    for i = 1, #b.slots do b:deploy(i) end
+    b:upgradeWallet()
+    for _, u in ipairs(b.units) do if u.side == "enemy" then seen[u.id or u.enemyId or 0] = true end end
+    b:step(); f = f + 1
+  end
+  smResult = tostring(b.result)
+  smWidth = b.stage and b.stage.width or st.width
+""")
+check(lua("smSame"), "a Stage Maker share code loads back the same stage (%s)" % lua("smCode"))
+check(lua("smBad"), "broken share codes are refused")
+check(lua("smSaved") and lua("smClean"), "custom stages are saved, and the server cleans bad ones")
+check(lua("smMax") and lua("smDel"), "up to %d custom stages; deleting works" % lua("P.CUSTOM_MAX"))
+check(lua("smResult") == "win", "a custom stage plays as a real battle (%s)" % lua("smResult"))
+
 print()
 if fails:
     print(f"{len(fails)} FAILED")
