@@ -467,6 +467,21 @@ L.execute("""
   bn = Battle.new({ config = Config, data = Data, stage = st, lineup = { { 0, 1, 10 }, { 1, 1, 10 } } })
   Battle.Combos = nil
 """)
+L.execute("""
+  Battle.Combos = Combos
+  local function storyXp(withAgent)
+    local q = P.new()
+    if withAgent then
+      q.cats["237"] = { lv = 10, f = 2, st = 0, cp = 0, asc = 0 }
+      q.teams[1].slots[#q.teams[1].slots] = { 237, 2 }
+    end
+    local _, g = P.act(q, "claim", 1e6, nil, "story", "EoC", 0, 0)
+    return type(g) == "table" and g.xp or 0
+  end
+  xpCombo1, xpCombo0 = storyXp(true), storyXp(false)
+  Battle.Combos = nil
+""")
+check(lua("xpCombo1") > lua("xpCombo0") > 0, "'XP from battles' combos really add battle XP (%d vs %d)" % (lua("xpCombo1"), lua("xpCombo0")))
 check(lua("bc.money") == 300 and lua("bn.money") == 0 and lua("#bc.comboList.cat") >= 1, "a combo really applies in battle (start money %d vs %d)" % (lua("bc.money"), lua("bn.money")))
 L.execute("""
   local ids = {}
@@ -539,6 +554,45 @@ check(lua("smBad"), "broken share codes are refused")
 check(lua("smSaved") and lua("smClean"), "custom stages are saved, and the server cleans bad ones")
 check(lua("smMax") and lua("smDel"), "up to %d custom stages; deleting works" % lua("P.CUSTOM_MAX"))
 check(lua("smResult") == "win", "a custom stage plays as a real battle (%s)" % lua("smResult"))
+
+# v11 progression: Cat Attack / Health Up and XP Stages
+L.execute("""
+  local pp = P.new()
+  pp.xp = 1e9
+  local base = P.power(pp).rules.atk
+  for i = 1, 9 do P.act(pp, "powerUp", 0, nil, "atk") end
+  local after = P.power(pp).rules.atk
+  atkUp = after > base and base == 1
+  local st = Data.Chapters[1].maps[1].stages[1]
+  local pw = P.power(pp)
+  local b1 = Battle.new({ config = Config, data = Data, stage = st, lineup = { { 0, 1, 10 } }, rules = { power = pw.rules } })
+  local b0 = Battle.new({ config = Config, data = Data, stage = st, lineup = { { 0, 1, 10 } } })
+  atkDmg1, atkDmg0 = b1:spawnCat(b1.slots[1], "cat").hits[1][1], b0:spawnCat(b0.slots[1], "cat").hits[1][1]
+  -- full treasures + Lv 30 = about the original's x2.5
+  local full = P.new()
+  for _, u in ipairs(P.POWER) do full.power[u.id] = 30 end
+  for _, ch in ipairs(Data.Chapters) do for mi, m in ipairs(ch.maps) do for si = 1, #m.stages do full.clears[ch.key .. ":" .. (mi-1) .. ":" .. (si-1)] = 1 end end end
+  atkMax = P.power(full).rules.atk
+  -- XP Stages: big XP, a few rewarded clears a day
+  local xp = P.new()
+  local day = 20000
+  local now = day * 86400 + 100
+  local x0 = xp.xp
+  local okN = 0
+  for i = 1, 8 do
+    local ok = P.act(xp, "claim", now + i * 30, nil, "xpstage", 2)
+    if ok then okN = okN + 1 end
+  end
+  xpGain = xp.xp - x0
+  xpClaims = okN
+  xpNextDay = P.act(xp, "claim", now + 86400, nil, "xpstage", 1)
+  xpBadTier = not P.act(xp, "claim", now + 86400 + 60, nil, "xpstage", 9)
+""")
+check(lua("atkUp") and lua("atkDmg1") > lua("atkDmg0"), "Cat Attack Up raises the cats' damage in story battles (%d vs %d)" % (lua("atkDmg1"), lua("atkDmg0")))
+check(2.3 < lua("atkMax") < 2.7, "full Cat Attack Up + treasures is about the original's x2.5 (x%.2f)" % lua("atkMax"))
+check(lua("xpClaims") == lua("P.XP_PLAYS_PER_DAY") and lua("xpGain") >= 150000 * lua("P.XP_PLAYS_PER_DAY"),
+      "XP Stages pay big XP for %d clears a day (+%d XP)" % (lua("xpClaims"), lua("xpGain")))
+check(lua("xpNextDay") and lua("xpBadTier"), "XP Stage clears come back the next day; unknown tiers are refused")
 
 print()
 if fails:

@@ -19,7 +19,9 @@ function UpgradeRules.levelCost(cat, level)
 	local xp = cat.xp or {}
 	local base = xp[((level - 1) % 10) + 1] or 0
 	if base <= 0 then base = 200 * (((level - 1) % 10) + 1) end
-	return base * (math.floor((level - 1) / 10) + 1)
+	-- (v11: levels 31+ cost the same as levels 21-30 - the original moves them to Catseyes instead of
+	-- ever-bigger XP bills, which made high levels a wall here)
+	return base * math.min(3, math.floor((level - 1) / 10) + 1)
 end
 
 -- the evolution data for reaching `form` (3 = true form, 4 = ultra form), or nil

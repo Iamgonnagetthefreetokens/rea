@@ -709,6 +709,27 @@ def main() -> int:
       and #prof().custom[1].en == 2
     one("Back"); frames(1)
 
+    collectgarbage("collect")
+    -- v11 XP STAGES (from Stage Select) and Cat Attack Up on Power Up
+    one("PLAY"); frames(2)
+    clickName("XpStages"); frames(1)
+    local xp0 = prof().xp
+    clickName("XpPlay_1"); M.runTasks(0)
+    got = play(30 * 20, { "Try Again" })
+    forceEnd("win"); got = play(300, { "Try Again" })
+    local xpWon = hasText("Cleared!")
+    local xpGain = prof().xp - xp0
+    one("Back"); frames(1)
+    local leftText = byName("XpLeft").Text
+    one("Back"); frames(1); one("Back"); frames(1)
+    one("POWER UP"); frames(2)
+    local atk0 = Profiles.get(lp).power.atk or 1
+    clickName("PowerUp_atk"); frames(1)
+    local atk1 = Profiles.get(lp).power.atk or 1
+    say("xp stages: won " .. tostring(xpWon) .. ", +" .. xpGain .. " XP, '" .. leftText:sub(1, 120) .. "'; Cat Attack Up " .. atk0 .. " -> " .. atk1)
+    M.xpStages = xpWon and xpGain >= 30000 and leftText:find("5 left") ~= nil and atk1 == atk0 + 1
+    one("Back"); frames(1)
+
     BattleMod.new = origNew
     say("instances created " .. M.instances .. ", alive " .. M.alive)
     local SA = require(M.service("ReplicatedStorage").BattleCats.SpriteAtlas)
@@ -738,7 +759,7 @@ def main() -> int:
                        ("room10", "the private room did not work"), ("meta10", "Meta Team did not work"),
                        ("teamOwnedOnly", "the team editor offered cats you don't own"), ("combosWindow", "the Cat Combos window did not open"),
                        ("arenaExhibition", "the AI Arena exhibition did not work"), ("arenaLeague", "the AI League did not work"),
-                       ("arenaTrials", "Stage Trials did not work"), ("stageMaker", "the Stage Maker did not work")):
+                       ("arenaTrials", "Stage Trials did not work"), ("stageMaker", "the Stage Maker did not work"), ("xpStages", "XP Stages / Cat Attack Up did not work")):
         if not M[flag]:
             print("FAIL:", what)
             return 1

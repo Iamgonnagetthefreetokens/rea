@@ -81,7 +81,7 @@ Progression.BONDS = {
 
 -- rewards for finishing things (the server checks cooldowns / caps)
 Progression.FIRST_CLEAR = 3
-Progression.STORY_XP = 1.5           -- v11: story XP = stage XP x this (was half)
+Progression.STORY_XP = 2.5           -- v11: story XP = stage XP x this (was half)
 -- v11: battle items, like the original's (bought with Cat Food, saved on the profile, used up when a
 -- story / event battle starts with them switched on)
 Progression.ITEMS = {
@@ -104,7 +104,7 @@ Progression.REWARDS = {
 	-- the first clear of a stage pays FIRST_CLEAR times the food, and finishing a map's last stage a Rare Ticket
 	-- v11: story XP is the stage's own XP x STORY_XP (the original pays it in full and more with treasures),
 	-- so later chapters pay enough to level the cats they need
-	story = { cooldown = 20, food = 80, xp = 3000, minFood = 50, maxFood = 400, minXp = 2000, maxXp = 120000 },
+	story = { cooldown = 20, food = 80, xp = 3000, minFood = 50, maxFood = 400, minXp = 2000, maxXp = 300000 },
 	vsai = { cooldown = 30 },        -- by AI level, see rewardFor
 	versus = { win = { food = 400, xp = 10000 }, draw = { food = 200, xp = 5000 }, lose = { food = 120, xp = 3000 } },
 	bossrush = { cooldown = 60 },
@@ -114,7 +114,30 @@ Progression.REWARDS = {
 	rogue = { cooldown = 120, food = 400, xp = 30000 },
 	raid = { cooldown = 60 },
 	ranked = { cooldown = 25 },       -- ranked vs AI (v10): by AI level, see rewardFor; online ranked is paid by the server
+	xpstage = { cooldown = 20 },      -- v11: XP Stages, see XP_STAGES
 }
+
+-- v11: XP Stages, like the original's "Sweet XP" event stages: big XP for levelling cats, a few plays a day.
+-- stage = the Stage Maker format (StageMaker.toStage turns it into a battle)
+Progression.XP_PLAYS_PER_DAY = 6
+Progression.XP_STAGES = {
+	{ name = "Sweet XP: Easy", xp = 30000, desc = "For new teams (Lv 10+)",
+		stage = { n = "Sweet XP: Easy", bg = 3, castle = "ec001", hp = 30000, len = 3600, lim = 15,
+			en = { { 0, 200, 0, 5, 0, false }, { 1, 200, 6, 9, 0, false }, { 2, 150, 12, 14, 0, false }, { 3, 300, 30, 45, 2, true } } } },
+	{ name = "Sweet XP: Hard", xp = 150000, desc = "Lv 30 evolved cats + some Power Ups",
+		stage = { n = "Sweet XP: Hard", bg = 5, castle = "ec010", hp = 300000, len = 4200, lim = 20,
+			en = { { 4, 800, 0, 6, 0, false }, { 6, 800, 8, 10, 0, false }, { 7, 1000, 15, 15, 0, false }, { 5, 800, 20, 20, 0, false }, { 3, 2500, 40, 45, 3, true } } } },
+	{ name = "Sweet XP: Merciless", xp = 500000, desc = "Lv 45+ teams with Power Ups",
+		stage = { n = "Sweet XP: Merciless", bg = 8, castle = "ec020", hp = 600000, len = 4800, lim = 25,
+			en = { { 6, 2000, 0, 6, 0, false }, { 8, 2000, 5, 10, 0, false }, { 7, 2500, 10, 12, 0, false }, { 4, 2500, 20, 15, 0, false }, { 3, 5000, 40, 40, 3, true } } } },
+}
+
+-- XP Stage plays left today
+function Progression.xpPlaysLeft(p, day)
+	local c = p.claims or {}
+	if tonumber(c.xpday) ~= day then return Progression.XP_PLAYS_PER_DAY end
+	return math.max(0, Progression.XP_PLAYS_PER_DAY - (tonumber(c.xpn) or 0))
+end
 
 ---------------------------------------------------------------- raids
 -- one boss a week (the rotation is the same for everyone); every tier makes it tougher
@@ -497,7 +520,12 @@ function Progression.teamPower(p, idx)
 	for _, e in ipairs(Progression.teamLineup(p, idx)) do
 		total = total + Progression.catPower(e[1], e[2], e[3], e[4])
 	end
-	return total
+	-- v11: Cat Attack Up / Cat Health Up (and their treasures) count too - every battle vs the computer uses them
+	local ok, pw = pcall(Progression.power, p)
+	if ok and pw and pw.rules then
+		total = total * math.sqrt((pw.rules.atk or 1) * (pw.rules.hp or 1))
+	end
+	return math.floor(total)
 end
 
 function Progression.rankOf(power)
@@ -737,6 +765,10 @@ function Progression.rewardFor(p, kind, a, b, c, d)
 	elseif kind == "daily" then
 		local R = Progression.REWARDS.daily
 		return { food = R.food, tickets = R.tickets, fruit = R.fruit, xp = R.xp }
+	elseif kind == "xpstage" then
+		local t = Progression.XP_STAGES[math.floor(tonumber(a) or 0)]
+		if not t then return nil, "tier" end
+		return { xp = t.xp }
 	elseif kind == "rogue" then
 		local R = Progression.REWARDS.rogue
 		return { food = R.food, xp = R.xp }
@@ -774,6 +806,12 @@ function Progression.claim(p, kind, now, day, rng, a, b, c, d)
 		local last = tonumber(p.claims[kind]) or 0
 		if R.cooldown and now - last < R.cooldown then return nil, "cooldown" end
 	end
+	if kind == "xpstage" then
+		if Progression.xpPlaysLeft(p, day) <= 0 then return nil, "plays" end
+		if not Progression.XP_STAGES[math.floor(tonumber(a) or 0)] then return nil, "tier" end
+		if tonumber(p.claims.xpday) ~= day then p.claims.xpday, p.claims.xpn = day, 0 end
+		p.claims.xpn = (tonumber(p.claims.xpn) or 0) + 1
+	end
 	if kind == "raid" then
 		local tier = Progression.RAID_TIERS[math.floor(tonumber(a) or 0)]
 		if not tier then return nil, "tier" end
@@ -807,6 +845,12 @@ function Progression.claim(p, kind, now, day, rng, a, b, c, d)
 	local jobs = false
 	if reward.xp and kind ~= "login" and kind ~= "daily" then
 		reward.xp = math.floor(reward.xp * Progression.power(p).xp)
+		-- v11: "XP from battles" Cat Combos in your active team (team modes and story use it)
+		local cb = Battle and Battle.Combos
+		if cb and (kind == "story" or kind == "xpstage" or kind == "endless" or kind == "bossrush" or kind == "raid") then
+			local ok, fx = pcall(cb.forLineup, Progression.teamLineup(p))
+			if ok and fx and fx.xp then reward.xp = math.floor(reward.xp * (1 + fx.xp / 100)) end
+		end
 		-- Cat Jobs (item) switched on for this battle
 		if p.jobs and p.jobs > 0 then
 			p.jobs = p.jobs - 1
@@ -902,6 +946,10 @@ Progression.POWER = {
 	{ id = "study", name = "Study", desc = "More XP from battles", cost = 800, per = 0.03, icon = "S" },
 	-- v11: like the original's Into the Future treasures: Strong / Massive / Insane / Resistant / Tough get stronger
 	{ id = "trait", name = "Trait Training", desc = "Strong, Massive Damage and Resistant cats hit harder", cost = 1500, per = 1 / 29, icon = "X" },
+	-- v11: the original's biggest boost - its Empire of Cats treasures raise every cat's attack and health
+	-- (x2.5 at full gold). Here: up to x1.5 from training and up to x1.7 more from the chapters' treasures.
+	{ id = "atk", name = "Cat Attack Up", desc = "Every cat hits harder (story, Endless, Daily...)", cost = 2000, per = 0.5 / 29, icon = "+" },
+	{ id = "hp", name = "Cat Health Up", desc = "Every cat has more health (story, Endless, Daily...)", cost = 2000, per = 0.5 / 29, icon = "H" },
 }
 Progression.POWER_BY_ID = {}
 for _, u in ipairs(Progression.POWER) do Progression.POWER_BY_ID[u.id] = u end
@@ -911,9 +959,9 @@ Progression.POWER_CLEARS_PER_PLUS = 3   -- story stages cleared (first time) per
 
 -- the bonus for clearing a whole chapter (shares for part of one)
 Progression.TREASURES = {
-	EoC = { name = "Empire of Cats", base = 0.50, cannon = 0.50, income = 0.15 },
-	RN = { name = "Stories of Legend", charge = 0.20, kill = 0.50, wallet = 0.10 },
-	RNA = { name = "Uncanny Legends", base = 0.25, recharge = 0.10 },
+	EoC = { name = "Empire of Cats", base = 0.50, cannon = 0.50, income = 0.15, atk = 0.40, hp = 0.40 },
+	RN = { name = "Stories of Legend", charge = 0.20, kill = 0.50, wallet = 0.10, atk = 0.15, hp = 0.15 },
+	RNA = { name = "Uncanny Legends", base = 0.25, recharge = 0.10, atk = 0.15, hp = 0.15 },
 	RND = { name = "Zero Legends", base = 0.25, cannon = 0.50, trait = 0.5 },
 	PAC = { name = "PAC-MAN Collab", income = 0.10, wallet = 0.10 },
 }
@@ -987,7 +1035,7 @@ function Progression.power(p)
 	return {
 		catBaseHp = v("base"),
 		rules = { income = v("income"), wallet = v("wallet"), cannon = v("cannon"), charge = v("charge"),
-			recharge = v("recharge"), kill = v("kill"), trait = Progression.traitValue(p) },
+			recharge = v("recharge"), kill = v("kill"), trait = Progression.traitValue(p), atk = v("atk"), hp = v("hp") },
 		xp = v("study"),
 	}
 end

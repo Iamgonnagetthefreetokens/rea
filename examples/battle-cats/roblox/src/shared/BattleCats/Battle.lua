@@ -184,7 +184,10 @@ function Battle.buildSlots(self, lineup, powerRecharge, side)
 				mult = Battle.levelMultiplier(cat.g, level) * math.max(0.1, math.min(tonumber(entry[4]) or 1, 4)),
 				bonus = entry[4],
 				-- v11: Cat Combos
-				hpMult = 1 + (fx.hp or 0) / 100, atkMult = 1 + (fx.atk or 0) / 100, speedMult = 1 + (fx.speed or 0) / 100,
+				-- (+ v11: the Cat Attack Up / Cat Health Up power ups and treasures, cat side only)
+				hpMult = (1 + (fx.hp or 0) / 100) * ((side ~= "enemy" and self.power and self.power.hp) or 1),
+				atkMult = (1 + (fx.atk or 0) / 100) * ((side ~= "enemy" and self.power and self.power.atk) or 1),
+				speedMult = 1 + (fx.speed or 0) / 100,
 			}
 		end
 	end

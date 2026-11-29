@@ -181,6 +181,7 @@ local showGachaHub, showPullResults, showTeams, showRaids
 local showPowerUp, showRanked, showAdvice, showRoom
 local showArena, showExhibition, showLeague, showTrials
 local showStageMaker, showStageEditor
+local showXpStages
 
 ---------------------------------------------------------------- account (v8): your real cats, teams and Cat Food
 -- The server keeps the profile (ServerScriptService.BattleCatsProfiles) and checks everything; with no
@@ -459,8 +460,6 @@ showTitle = function()
 		applyPrefs()
 		state.chapter = math.max(1, math.min(tonumber(pref("chapter")) or 1, #Chapters))
 		state.map = math.max(1, math.min(tonumber(pref("map")) or 1, #Chapters[state.chapter].maps))
-		state.rogueBest = math.max(state.rogueBest or 0, tonumber(pref("bestRogue")) or 0)
-		state.endlessBest = math.max(state.endlessBest or 0, tonumber(pref("bestEndless")) or 0)
 	end
 	currentEnter = showStageSelect
 	make("Frame", { Size = UDim2.new(1, 0, 1, 0), BorderSizePixel = 0, BackgroundColor3 = Color3.new(1, 1, 1), Parent = root },
@@ -773,7 +772,8 @@ showStageSelect = function()
 			}, function() startBattle(state.chapter, state.map, si) end)
 			UI.label({ Text = si .. ". " .. st.name, Size = UDim2.new(0.58, 0, 0.5, 0), TextXAlignment = Enum.TextXAlignment.Left, Parent = row })
 			local reward = Progression.storyReward(state.chapter, state.map, si, not done)
-			UI.label({ Text = "Base " .. UI.formatShort(st.baseHp) .. "   |   +" .. reward.food .. " food" .. ((reward.tickets or 0) > 0 and " +ticket" or ""),
+			UI.label({ Text = "Base " .. UI.formatShort(st.baseHp) .. "  |  +" .. UI.formatShort(reward.xp) .. " XP  +" .. reward.food .. " food"
+				.. ((reward.tickets or 0) > 0 and " +ticket" or "") .. ((not done) and "  (1st clear)" or ""),
 				Position = UDim2.new(0.58, 0, 0, 0), Size = UDim2.new(0.42, 0, 0.45, 0), TextXAlignment = Enum.TextXAlignment.Right, Parent = row })
 			local shown = {}
 			for k = 1, math.min(4, #names) do shown[k] = names[k] end
@@ -808,11 +808,16 @@ showStageSelect = function()
 		end
 		if state.map > 9 then maps.CanvasPosition = Vector2.new(0, (state.map - 9) * (h + 6)) end
 	end
+	local nTabs = #Chapters + 1
 	for ci, ch in ipairs(Chapters) do
-		UI.button({ LayoutOrder = ci, Size = UDim2.new((1 - 0.01 * (#Chapters - 1)) / #Chapters, 0, 1, 0), Text = ch.name,
+		UI.button({ LayoutOrder = ci, Size = UDim2.new((1 - 0.01 * (nTabs - 1)) / nTabs, 0, 1, 0), Text = ch.name,
 			BackgroundColor3 = (ci == state.chapter) and C.accent or C.panel, Parent = tabs },
 			function() state.chapter = ci; state.map = 1; setPref("chapter", ci); setPref("map", 1); showStageSelect() end)
 	end
+	-- v11: XP Stages (Sweet XP)
+	local xpTab = UI.button({ LayoutOrder = nTabs, Name = "XpStages", Size = UDim2.new((1 - 0.01 * (nTabs - 1)) / nTabs, 0, 1, 0), Text = "XP Stages",
+		BackgroundColor3 = Color3.fromRGB(255, 200, 230), Parent = tabs }, function() showXpStages() end)
+	tip(xpTab, "Big XP for levelling your cats - " .. Progression.xpPlaysLeft(p, Extras.dayNumber()) .. " rewarded clears left today")
 	-- Enter plays the next stage you haven't cleared
 	currentEnter = function()
 		local si = nextStage(state.chapter, state.map) or 1
@@ -2212,7 +2217,6 @@ end
 
 local function endRun(run)
 	local _, best = saveBest("rogue", run.best)
-	state.rogueBest = best
 	state.run = nil
 	saveRun(nil)
 	return best
@@ -3200,7 +3204,6 @@ local function startEndless()
 		local cleared = en.cleared
 		if cleared > 0 then textLine(ctx.box, claimReward("endless", cleared), 0.06, 0.42, 0.88, 0.07, Color3.fromRGB(200, 255, 220)) end
 		local record, best = saveBest("endless", cleared)
-		state.endlessBest = best
 		textLine(ctx.box, "Survived " .. cleared .. " wave" .. (cleared == 1 and "" or "s") .. (record and "  -  NEW BEST!" or ""),
 			0.06, 0.2, 0.88, 0.12, record and Color3.fromRGB(255, 240, 150) or Color3.new(1, 1, 1))
 		textLine(ctx.box, "Best: " .. best .. " waves", 0.06, 0.33, 0.88, 0.08, Color3.fromRGB(255, 230, 120))
@@ -3967,6 +3970,58 @@ showStageEditor = function(idx, c)
 		{ UI.corner(0.2), UI.stroke(2) })
 end
 
+---------------------------------------------------------------- XP Stages (v11, like the original's Sweet XP stages)
+local function startXpStage(ti)
+	local t = Progression.XP_STAGES[ti]
+	local st = StageMaker.toStage(t.stage, Config)
+	startBattle(nil, nil, nil, { stage = st, title = t.name, quit = function() showXpStages() end,
+		retry = function() startXpStage(ti) end,
+		onResult = function(ctx)
+			if ctx.win then
+				local left = Progression.xpPlaysLeft(profile(), Extras.dayNumber())
+				if left > 0 then
+					local line = claimReward("xpstage", ti)
+					textLine(ctx.box, "Cleared!", 0.06, 0.2, 0.88, 0.12, Color3.fromRGB(255, 240, 150))
+					textLine(ctx.box, (line ~= "") and line or "(rewards pause for a few seconds between wins)", 0.06, 0.33, 0.88, 0.08, Color3.fromRGB(255, 230, 120))
+				else
+					textLine(ctx.box, "Cleared! (no XP Stage rewards left today)", 0.06, 0.2, 0.88, 0.12)
+				end
+			else
+				textLine(ctx.box, "Defeated... try an easier one or level up your cats.", 0.06, 0.2, 0.88, 0.12, Color3.fromRGB(255, 200, 180))
+			end
+			ctx.button("Try Again", 0.1, 0.53, 0.8, 0.18, function() startXpStage(ti) end)
+			ctx.button("Back", 0.1, 0.75, 0.8, 0.18, function() showXpStages() end)
+		end })
+end
+
+showXpStages = function()
+	setScreen()
+	gradient(Color3.fromRGB(255, 200, 230), Color3.fromRGB(150, 70, 120))
+	header("XP STAGES", showStageSelect)
+	local left = Progression.xpPlaysLeft(profile(), Extras.dayNumber())
+	UI.label({ Text = "Big XP for levelling your cats, like the original's Sweet XP stages. Rewards for "
+		.. Progression.XP_PLAYS_PER_DAY .. " clears a day:  " .. left .. " left today.  (Study and Cat Jobs boost them.)",
+		Name = "XpLeft", Position = UDim2.new(0.06, 0, 0.12, 0), Size = UDim2.new(0.88, 0, 0.1, 0), TextWrapped = true,
+		TextColor3 = Color3.new(1, 1, 1), TextStrokeTransparency = 0.3, Parent = root })
+	for i, t in ipairs(Progression.XP_STAGES) do
+		local panel = UI.panel({ Position = UDim2.new(0.04 + (i - 1) * 0.32, 0, 0.27, 0), Size = UDim2.new(0.28, 0, 0.58, 0), Parent = root })
+		UI.label({ Text = t.name, Position = UDim2.new(0.05, 0, 0.04, 0), Size = UDim2.new(0.9, 0, 0.13, 0), Parent = panel })
+		UI.label({ Text = "+" .. UI.formatNumber(t.xp) .. " XP", Position = UDim2.new(0.05, 0, 0.2, 0), Size = UDim2.new(0.9, 0, 0.14, 0),
+			TextColor3 = C.accentDark, Parent = panel })
+		UI.label({ Text = t.desc .. "  -  base " .. UI.formatShort(t.stage.hp), Position = UDim2.new(0.05, 0, 0.37, 0), Size = UDim2.new(0.9, 0, 0.12, 0),
+			TextColor3 = C.muted, Parent = panel })
+		local names = {}
+		for _, e in ipairs(t.stage.en) do
+			local en = Data.Enemies[e[1]]
+			names[#names + 1] = (en and en.n or "?") .. " " .. e[2] .. "%"
+		end
+		UI.label({ Text = table.concat(names, ", "), Position = UDim2.new(0.05, 0, 0.5, 0), Size = UDim2.new(0.9, 0, 0.2, 0), TextWrapped = true,
+			TextColor3 = C.muted, Parent = panel })
+		UI.button({ Text = "Play", Name = "XpPlay_" .. i, Position = UDim2.new(0.1, 0, 0.75, 0), Size = UDim2.new(0.8, 0, 0.2, 0),
+			BackgroundColor3 = Color3.fromRGB(255, 200, 230), Parent = panel }, function() startXpStage(i) end)
+	end
+end
+
 ---------------------------------------------------------------- daily challenge (v7)
 local function dailyReward(d)
 	return Progression.REWARDS.daily.xp
@@ -4270,7 +4325,7 @@ showRoom = function()
 end
 
 ---------------------------------------------------------------- power up (v10): base health, Cat Cannon, Worker Cat...
-local POWER_BONUS_NAMES = { base = "Base", cannon = "Cannon", charge = "Charge", income = "Rate", wallet = "Wallet",
+local POWER_BONUS_NAMES = { atk = "ATK", hp = "HP", base = "Base", cannon = "Cannon", charge = "Charge", income = "Rate", wallet = "Wallet",
 	recharge = "Recharge", kill = "Kill $", trait = "Trait" }
 local POWER_WHY = { xp = "Not enough XP - win battles (Study gives more)", locked = "Clear more story stages to open the next plus level",
 	max = "Already maxed", server = "Can't reach the server - try again" }
@@ -4291,7 +4346,7 @@ showPowerUp = function(back)
 	local cap = Progression.powerCap(p)
 	walletLine(root, 0.02, 0.115, 0.96, 0.05)
 	local grid = make("Frame", { BackgroundTransparency = 1, Position = UDim2.new(0.02, 0, 0.185, 0), Size = UDim2.new(0.6, 0, 0.74, 0), Parent = root })
-	make("UIGridLayout", { CellSize = UDim2.new(0.32, 0, 0.315, 0), CellPadding = UDim2.new(0.02, 0, 0.02, 0), SortOrder = Enum.SortOrder.LayoutOrder, Parent = grid })
+	make("UIGridLayout", { CellSize = UDim2.new(0.32, 0, 0.235, 0), CellPadding = UDim2.new(0.02, 0, 0.015, 0), SortOrder = Enum.SortOrder.LayoutOrder, Parent = grid })
 	for i, u in ipairs(Progression.POWER) do
 		local lv = Progression.powerLevel(p, u.id)
 		local cost = Progression.powerCost(u.id, lv)
@@ -4339,7 +4394,7 @@ showPowerUp = function(back)
 		local y = 0.3 + (i - 1) * 0.115
 		bar(side, 0.05, y, 0.9, 0.05, row.share, Color3.fromRGB(255, 200, 60), row.name .. "  " .. row.done .. " / " .. row.stages)
 		local parts = {}
-		for _, k in ipairs({ "base", "cannon", "charge", "income", "wallet", "recharge", "kill", "trait" }) do
+		for _, k in ipairs({ "atk", "hp", "base", "cannon", "charge", "income", "wallet", "recharge", "kill", "trait" }) do
 			if row.bonus[k] then
 				local v = math.floor(row.bonus[k] * row.share * 100 + 0.5)
 				local sign = (k == "charge" or k == "recharge") and "-" or "+"
@@ -4848,6 +4903,12 @@ showTeams = function(back)
 	local bonds = Progression.bonds(p, idx)
 	local bondText = {}
 	for _, b in ipairs(bonds) do bondText[#bondText + 1] = b.name .. ": " .. b.desc end
+	-- v11: the team's Cat Combos (they really apply in battle; XP combos add to battle XP)
+	local okC, activeC = pcall(Combos.active, Progression.teamLineup(p, idx))
+	if okC and activeC and #activeC > 0 then
+		local sumC = Combos.summary(Combos.effects(activeC))
+		bondText[#bondText + 1] = "Combos (" .. #activeC .. "): " .. table.concat(sumC, ", ")
+	end
 	UI.label({ Text = (#bondText > 0) and ("Bonds  -  " .. table.concat(bondText, "   |   ")) or "No bonds yet (5 Normal cats, 4 Rares, 3 Ubers or a full mixed team give a bonus)",
 		Position = UDim2.new(0.02, 0, 0.55, 0), Size = UDim2.new(0.6, 0, 0.08, 0), TextWrapped = true, TextScaled = true, maxText = 16,
 		TextColor3 = Color3.new(1, 1, 1), TextStrokeTransparency = 0.3, Parent = root })
