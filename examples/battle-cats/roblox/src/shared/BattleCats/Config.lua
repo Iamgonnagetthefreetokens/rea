@@ -47,6 +47,7 @@ Config.KILL_MONEY_SCALE = 1.0     -- money gained = enemy money drop * this
 
 -- Cat Cannon
 Config.CANNON_CHARGE_FRAMES = 900
+Config.SNIPER_FRAMES = 120           -- Sniper the Cat (battle item) fires every 4 seconds
 Config.CANNON_DAMAGE = 600
 Config.CANNON_RANGE = 1600        -- reaches this far from the cat base
 

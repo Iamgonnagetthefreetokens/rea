@@ -22,7 +22,7 @@ VersusModes.LIST = {
 	{ key = "classic", name = "Classic", color = { 255, 214, 90 }, team = true,
 		desc = "Your own team, levels, stars and forms against theirs. The original Cat vs Cat." },
 	{ key = "gacha", name = "Gacha Battle", color = { 255, 150, 200 }, reveal = true,
-		desc = "Both players roll the same real Rare Cat Capsule 10 times. Whatever you pull is your lineup (Lv 30). Pray to the gacha gods!" },
+		desc = "A random real capsule set, 10 rolls each at Battle Capsule rates (40% Rare, 38% Super Rare, 20% Uber, 2% Legend). Your pulls are your lineup (Lv 30)." },
 	{ key = "uberfest", name = "Uber Fest", color = { 255, 120, 90 }, reveal = true,
 		desc = "10 random Uber and Legend Rare cats each, at Lv 50 in their strongest form. Pure chaos." },
 	{ key = "mirror", name = "Mirror Match", color = { 150, 220, 255 }, reveal = true,
@@ -37,19 +37,26 @@ VersusModes.LIST = {
 		desc = "10 random cheap cats each (600 money or less), at Lv 40. Half income, so spend wisely." },
 }
 
+-- Gacha Battle's capsule (per 10000): far more Super Rares and Ubers than a normal capsule
+VersusModes.BATTLE_RATES = { r = 4000, s = 3800, u = 2000, l = 200 }
+
 VersusModes.BY_KEY = {}
 for i, m in ipairs(VersusModes.LIST) do
 	m.index = i
 	VersusModes.BY_KEY[m.key] = m
 end
 
--- the same Park-Miller generator as Versus.rng (kept here so this module has no dependencies)
-local function rng(seed)
-	local state = math.floor(math.abs(seed or 1)) % 2147483646 + 1
-	return function(a, b)
-		state = (state * 48271) % 2147483647
-		return a + (state % (b - a + 1))
-	end
+-- the shared seeded generator (Rng.lua, v11). Every stream gets its own, well mixed seed: before v11
+-- the streams started at seed * 11 + 1 / seed * 13 + 2 of a bare Park-Miller generator, whose first
+-- numbers for related seeds are related too, so matches looked alike.
+local function sibling(name)
+	local ok, m = pcall(function() return require(script.Parent[name]) end)
+	if ok and m then return m end
+	return rawget(_G, name)
+end
+local Rng = sibling("Rng")
+local function rng(seed, salt)
+	return Rng.new(Rng.derive(seed or 1, salt or 0))
 end
 
 -- the cats that appear in the game's capsule sets, by rarity (so every one has art); sorted for determinism
@@ -141,7 +148,7 @@ end
 
 function VersusModes.build(key, seed, lineupA, lineupB, Data, Gacha, Config)
 	local mode = VersusModes.BY_KEY[key] or VersusModes.BY_KEY.classic
-	local r = rng(seed * 7 + mode.index)
+	local r = rng(seed, 100 + mode.index)
 	local P = pools(Data, Gacha)
 	local m = { key = mode.key, name = mode.name, rules = {}, baseHp = BASE_HP, cat = copyLineup(lineupA), enemy = copyLineup(lineupB) }
 
@@ -149,9 +156,13 @@ function VersusModes.build(key, seed, lineupA, lineupB, Data, Gacha, Config)
 		local banners = (Gacha and Gacha.banners) or {}
 		local banner = banners[r(1, math.max(1, #banners))]
 		if banner then
-			local rates = (banner.fest and Gacha.rates.fest) or Gacha.rates.normal
+			-- the Battle Capsule: boosted rates, so a lineup isn't seven of the same 25 Rare cats
+			-- (every Rare Cat Capsule shares one Rare / Super Rare pool; the Ubers are what differ)
+			local rates = VersusModes.BATTLE_RATES
+			if #(banner.l or {}) == 0 then rates = { r = rates.r, s = rates.s, u = rates.u + rates.l, l = 0 } end
 			m.banner = banner.n
-			local ra, rb = rng(seed * 11 + 1), rng(seed * 13 + 2)
+			m.rates = rates
+			local ra, rb = rng(seed, 201), rng(seed, 202)
 			local pa, pb
 			m.cat, pa = tenOf(function() return rollBanner(ra, banner, rates) end, Data, 2, 30)
 			m.enemy, pb = tenOf(function() return rollBanner(rb, banner, rates) end, Data, 2, 30)
@@ -180,12 +191,13 @@ function VersusModes.build(key, seed, lineupA, lineupB, Data, Gacha, Config)
 			local id = pick()
 			if id and not used[id] then used[id] = true; poolLineup[#poolLineup + 1] = id end
 		end
+		-- 10 different cats from the pool for each side
 		local function ten()
+			local ids = {}
+			for i, id in ipairs(poolLineup) do ids[i] = id end
+			Rng.shuffle(ids, r)
 			local out = {}
-			for i = 1, 10 do
-				local id = poolLineup[r(1, #poolLineup)]
-				out[i] = { id, formUpTo(Data, id, 2), 30 }
-			end
+			for i = 1, math.min(10, #ids) do out[i] = { ids[i], formUpTo(Data, ids[i], 2), 30 } end
 			return out
 		end
 		m.cat, m.enemy = ten(), ten()

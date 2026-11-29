@@ -28,15 +28,18 @@ function Versus.stage(Config)
 	}
 end
 
--- Park-Miller "minimal standard" generator: exact in double precision, so the server and every
+-- the shared seeded generator (Rng.lua, v11): exact in double precision, so the server and every
 -- client produce the same numbers from the same seed
+local function sibling(name)
+	local ok, m = pcall(function() return require(script.Parent[name]) end)
+	if ok and m then return m end
+	return rawget(_G, name)
+end
+local Rng = sibling("Rng")
+Versus.Rng = Rng
+
 function Versus.rng(seed)
-	local state = math.floor(math.abs(seed or 1)) % 2147483646 + 1
-	return function(a, b)
-		state = (state * 48271) % 2147483647
-		if a == nil then return state / 2147483647 end
-		return a + (state % (b - a + 1))
-	end
+	return Rng.new(seed or 1)
 end
 
 -- keep only real cats, valid forms and levels, at most 10
