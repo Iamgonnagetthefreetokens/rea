@@ -277,6 +277,18 @@ local function claimReward(kind, ...)
 	return "", nil
 end
 
+-- v11: best scores live on your profile (saved); older ones kept in settings are carried over
+local function bestOf(key)
+	local p = profile()
+	local legacy = ({ endless = "bestEndless", rogue = "bestRogue" })[key]
+	return math.max((p.bests and p.bests[key]) or 0, legacy and tonumber((p.settings or {})[legacy]) or 0)
+end
+local function saveBest(key, value)
+	local before = bestOf(key)
+	if value > before then serverCall("best", key, value) end
+	return value > before, math.max(before, value)
+end
+
 -- "Cat Food 1,500 | Rare Tickets 3 | XP 40,000 | Team Power 1,286 (Bronze)"
 local function walletLine(parent, x, y, w, h)
 	local p = profile()
@@ -616,17 +628,18 @@ showProfile = function(back)
 		{ "Battles won (team modes)", UI.formatNumber(st.wins or 0) },
 		{ "Raid battles", UI.formatNumber(st.raids or 0) },
 		{ "Login streak", "day " .. ((p.login and p.login.streak) or 0) },
-		{ "Best Endless", (tonumber(pref("bestEndless")) or 0) .. " waves" },
-		{ "Best Roguelike", "wave " .. (tonumber(pref("bestRogue")) or 0) },
+		{ "Best Endless", bestOf("endless") .. " waves" },
+		{ "Best Roguelike", "wave " .. bestOf("rogue") },
+		{ "Best Boss Rush", bestOf("rush1") .. " / " .. bestOf("rush2") .. " / " .. bestOf("rush3") .. " / " .. bestOf("rush4") },
 		{ "Cat Food / Rare Tickets", UI.formatNumber(p.food) .. "  /  " .. p.tickets },
 		{ "XP", UI.formatNumber(p.xp) },
 	}
 	UI.label({ Text = "Records", Position = UDim2.new(0.05, 0, 0.03, 0), Size = UDim2.new(0.9, 0, 0.08, 0), Parent = right })
 	for i, r in ipairs(rows) do
-		local yy = 0.13 + (i - 1) * 0.085
-		UI.label({ Text = r[1], Position = UDim2.new(0.05, 0, yy, 0), Size = UDim2.new(0.55, 0, 0.065, 0), TextXAlignment = Enum.TextXAlignment.Left,
+		local yy = 0.13 + (i - 1) * 0.077
+		UI.label({ Text = r[1], Position = UDim2.new(0.05, 0, yy, 0), Size = UDim2.new(0.55, 0, 0.062, 0), TextXAlignment = Enum.TextXAlignment.Left,
 			TextColor3 = C.muted, Parent = right })
-		UI.label({ Text = r[2], Position = UDim2.new(0.6, 0, yy, 0), Size = UDim2.new(0.35, 0, 0.065, 0), TextXAlignment = Enum.TextXAlignment.Right, Parent = right })
+		UI.label({ Text = r[2], Position = UDim2.new(0.6, 0, yy, 0), Size = UDim2.new(0.35, 0, 0.062, 0), TextXAlignment = Enum.TextXAlignment.Right, Parent = right })
 	end
 end
 
@@ -1006,7 +1019,8 @@ startBattle = function(ci, mi, si, mode)
 		rules = rules or {}
 		rules.richCat, rules.sniper = itemsUsed.rich or nil, itemsUsed.sniper or nil
 	end
-	local battle = mode.battle or Battle.new(withPower({ config = Config, data = Data, stage = stage, lineup = lineup, rules = rules }))
+	local battle = mode.battle or Battle.new(withPower({ config = Config, data = Data, stage = stage, lineup = lineup, rules = rules, combos = mode.combos }))
+	if mode.combos and not mode.battle then battle.comboList.cat = Combos.active(lineup) end
 	-- Cat CPU (item): the computer plays your side
 	local catCPU = mode.catCPU
 	if itemsUsed.cpu then catCPU = CatAI.new(battle, "cat", { level = 4, style = "balanced", rng = Rng.fresh() }) end
@@ -1702,25 +1716,11 @@ startBattle = function(ci, mi, si, mode)
 				end
 			end)
 		end
-		-- rewards: XP and Catfruit (spent on the Upgrade / Evolve screen)
-		local xp, got = 0, 0
+		-- rewards (v11: only the real, saved account reward is shown - XP for your cats, Cat Food, tickets, Catfruit)
+		local xp, line, given = 0, "", nil
 		if win and not mode.onResult then
-			xp = math.floor((stage.xp or 100) * (Config.XP_REWARD_SCALE or 1))
-			state.xp = state.xp + xp
-			local needed = {}
-			for _, slot in ipairs(battle.slots) do
-				local cat = Data.Cats[slot.catId]
-				local nextForm = cat and UpgradeScreen.evolveStatus(state, Config, Data, slot.catId)
-				local ev = nextForm and UpgradeScreen.evolveData(cat, nextForm)
-				for _, m in ipairs(ev and ev[3] or {}) do needed[#needed + 1] = m[1] end
-			end
-			for _ = 1, (Config.CATFRUIT_DROPS or 0) do
-				if #needed > 0 then
-					local fid = needed[math.random(1, #needed)]
-					state.fruit[fid] = state.fruit[fid] + 1
-					got = got + 1
-				end
-			end
+			line, given = claimReward("story", ci, mi, si)
+			xp = (type(given) == "table" and given.xp) or 0
 		end
 		local box
 		if up then
@@ -1735,19 +1735,26 @@ startBattle = function(ci, mi, si, mode)
 		if win and not mode.onResult then
 			-- "Gained XP!!" + the XP in the original's digits
 			local row = make("Frame", { BackgroundTransparency = 1, Position = UDim2.new(0.06, 0, 0.2, 0), Size = UDim2.new(0.88, 0, 0.14, 0), ZIndex = 93, Parent = box })
-			local rewardText = "+" .. UI.formatNumber(xp) .. " XP" .. ((got > 0) and ("   +" .. got .. " Catfruit") or "")
-			if Sheet.has(res, 1) and Sheet.has(res, 2) and uxp then
+			local rest = {}
+			if type(given) == "table" then
+				if (given.food or 0) > 0 then rest[#rest + 1] = "+" .. UI.formatNumber(given.food) .. " Cat Food" end
+				if (given.tickets or 0) > 0 then rest[#rest + 1] = "+" .. given.tickets .. " Rare Ticket" end
+				local nf = (type(given.fruit) == "table") and #given.fruit or 0
+				if nf > 0 then rest[#rest + 1] = "+" .. nf .. " Catfruit" end
+				if given.jobs then rest[#rest + 1] = "Cat Jobs x1.5 XP" end
+			end
+			local rewardText = (xp > 0) and ("+" .. UI.formatNumber(xp) .. " XP") or ""
+			if xp > 0 and Sheet.has(res, 1) and Sheet.has(res, 2) and uxp then
 				U.pic(row, res, 1, 0, 0, 1, { ZIndex = 94 })
 				U.pic(row, res, 2, 0.24, 0, 0.9, { ZIndex = 94 })
 				local digits = Sheet.text(row, uxp, 0, { Position = UDim2.new(0.5, 0, 0.15, 0), Size = UDim2.new(0.5, 0, 0.75, 0), align = "right", ZIndex = 94 })
 				digits:set(tostring(xp))
-				rewardText = (got > 0) and ("+" .. got .. " Catfruit") or ""
+				rewardText = ""
 			end
 			UI.label({ Text = rewardText, Position = UDim2.new(0.06, 0, 0.355, 0), Size = UDim2.new(0.88, 0, 0.07, 0), ZIndex = 93,
 				TextColor3 = Color3.fromRGB(255, 230, 120), TextStrokeTransparency = 0.3, Parent = box })
-			-- v8: story wins also feed your account (Cat Food for capsules, XP for your real cats)
-			local line, given = claimReward("story", ci, mi, si)
-			UI.label({ Text = line, Position = UDim2.new(0.06, 0, 0.435, 0), Size = UDim2.new(0.88, 0, 0.06, 0), ZIndex = 93,
+			-- the rest of the saved reward (or why there is none)
+			UI.label({ Text = (#rest > 0) and table.concat(rest, "   ") or line, Position = UDim2.new(0.06, 0, 0.435, 0), Size = UDim2.new(0.88, 0, 0.06, 0), ZIndex = 93,
 				TextColor3 = Color3.fromRGB(200, 255, 220), TextStrokeTransparency = 0.3, Name = "AccountReward", Parent = box })
 			if type(given) == "table" and given.first then
 				-- v9: first clears pay triple Cat Food (and a Rare Ticket for a map's last stage)
@@ -2079,6 +2086,11 @@ local function playAnim(box, key, done, ai)
 end
 
 ---------------------------------------------------------------- roguelike
+-- v11: the run is saved on your profile after every change, so leaving the game doesn't end it
+local function saveRun(run)
+	if run then serverCall("saveRogue", Roguelike.save(run)) else serverCall("saveRogue", nil) end
+end
+
 local function rogueStats(run)
 	return string.format("Wave %d   |   Cat Food %d   |   Gacha Balls %d   |   XP %s", run.wave, run.catfood, run.balls, UI.formatNumber(run.xp))
 end
@@ -2135,6 +2147,7 @@ showGacha = function(run, back)
 		if rolling then return end
 		local b = run.banners[run.banner]
 		local got = Roguelike.roll(run, Gacha, b, Data, Config)
+		if got then saveRun(run) end
 		if not got then resultLabel.Text = (run.balls <= 0) and "No Gacha Balls left" or "This capsule set is empty"; return end
 		rolling = true
 		resultLabel.Text = ""
@@ -2160,13 +2173,66 @@ showGacha = function(run, back)
 	UI.button({ Text = "Roll (1 Gacha Ball)", Position = UDim2.new(0.02, 0, 0.78, 0), Size = UDim2.new(0.2, 0, 0.09, 0), Parent = root }, roll)
 	UI.button({ Text = "Buy Ball (" .. Roguelike.BALL_PRICE .. " Cat Food)", Position = UDim2.new(0.23, 0, 0.78, 0), Size = UDim2.new(0.19, 0, 0.09, 0),
 		BackgroundColor3 = C.panel, Parent = root }, function()
-			if not Roguelike.buyBall(run) then resultLabel.Text = "Not enough Cat Food" end
+			if not Roguelike.buyBall(run) then resultLabel.Text = "Not enough Cat Food" else saveRun(run) end
 			refresh()
 		end)
 	-- the machine at rest, and the capsule art
 	task.spawn(function()
 		pcall(SpriteAtlas.load, { "fgspin", "fgr0", "fgr1", "fgr2", "fgr4" })
 	end)
+end
+
+local function endRun(run)
+	local _, best = saveBest("rogue", run.best)
+	state.rogueBest = best
+	state.run = nil
+	saveRun(nil)
+	return best
+end
+
+-- after a boss: pick 1 of 3 relics (they last the whole run)
+local function showRelicChoice(run, done)
+	local shade = make("TextButton", { Name = "RelicChoice", Text = "", AutoButtonColor = false, Size = UDim2.new(1, 0, 1, 0),
+		BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0.35, BorderSizePixel = 0, ZIndex = 300, Parent = root })
+	UI.label({ Text = "Boss defeated! Choose a relic", Position = UDim2.new(0.1, 0, 0.08, 0), Size = UDim2.new(0.8, 0, 0.1, 0),
+		TextColor3 = Color3.fromRGB(255, 230, 120), TextStrokeTransparency = 0, ZIndex = 301, Parent = shade })
+	for i, key in ipairs(run.relicChoice or {}) do
+		local r = Roguelike.RELIC_BY_KEY[key]
+		if r then
+			local have = Roguelike.relicCount(run, key)
+			local card = UI.button({ Text = "", Name = "Relic_" .. key, Position = UDim2.new(0.06 + (i - 1) * 0.3, 0, 0.24, 0), Size = UDim2.new(0.28, 0, 0.56, 0),
+				BackgroundColor3 = Color3.fromRGB(255, 245, 220), ZIndex = 301, Parent = shade }, function()
+					local ok = Roguelike.takeRelic(run, key)
+					if ok then
+						toast("Relic: " .. r.name, Color3.fromRGB(255, 220, 120))
+						saveRun(run)
+						shade:Destroy()
+						done()
+					end
+				end)
+			UI.label({ Text = r.name, Position = UDim2.new(0.05, 0, 0.06, 0), Size = UDim2.new(0.9, 0, 0.18, 0), ZIndex = 302, Parent = card })
+			UI.label({ Text = r.desc, Position = UDim2.new(0.06, 0, 0.3, 0), Size = UDim2.new(0.88, 0, 0.4, 0), TextWrapped = true, ZIndex = 302,
+				TextColor3 = C.muted, Parent = card })
+			UI.label({ Text = (have > 0) and ("You have " .. have .. "  (max " .. (r.max or 1) .. ")") or "New!", Position = UDim2.new(0.05, 0, 0.78, 0),
+				Size = UDim2.new(0.9, 0, 0.14, 0), ZIndex = 302, TextColor3 = C.accentDark, Parent = card })
+		end
+	end
+	return shade
+end
+
+local function relicText(run)
+	if not run.relics or #run.relics == 0 then return "Relics: none yet (beat a boss to pick one)" end
+	local counts, order = {}, {}
+	for _, k in ipairs(run.relics) do
+		if not counts[k] then order[#order + 1] = k end
+		counts[k] = (counts[k] or 0) + 1
+	end
+	local parts = {}
+	for _, k in ipairs(order) do
+		local r = Roguelike.RELIC_BY_KEY[k]
+		parts[#parts + 1] = (r and r.name or k) .. ((counts[k] > 1) and (" x" .. counts[k]) or "")
+	end
+	return "Relics: " .. table.concat(parts, ", ")
 end
 
 showRoguelike = function()
@@ -2177,23 +2243,39 @@ showRoguelike = function()
 		TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.new(1, 1, 1), TextStrokeTransparency = 0, Parent = root })
 	UI.button({ Text = "Back", Position = UDim2.new(0.86, 0, 0.025, 0), Size = UDim2.new(0.12, 0, 0.07, 0),
 		BackgroundColor3 = C.panel, Parent = root }, showTitle)
+	currentBack = showTitle
 	local run = state.run
 	if not run then
+		local saved = profile().rogue
+		local best = bestOf("rogue")
 		UI.label({ Text = "Fight wave after wave of the game's real stages. Every 5th wave is a boss.\n"
-			.. "Win waves for XP (level up), Cat Food and Catfruit (evolve). Bosses drop Gacha Balls:\n"
-			.. "roll the game's Rare Cat Capsules for new cats. How far can you go?",
-			Position = UDim2.new(0.1, 0, 0.18, 0), Size = UDim2.new(0.8, 0, 0.3, 0), TextWrapped = true, Parent = root })
-		UI.label({ Text = "Best: wave " .. (state.rogueBest or 0), Position = UDim2.new(0.3, 0, 0.5, 0), Size = UDim2.new(0.4, 0, 0.07, 0), Parent = root })
-		UI.button({ Text = "Start Run", Position = UDim2.new(0.36, 0, 0.62, 0), Size = UDim2.new(0.28, 0, 0.12, 0), Parent = root }, function()
+			.. "Win waves for XP (level up), Cat Food and Catfruit (evolve). Bosses drop Gacha Balls and a RELIC:\n"
+			.. "pick 1 of 3 bonuses that last the whole run. You have " .. Roguelike.START_LIVES .. " extra life. How far can you go?",
+			Position = UDim2.new(0.1, 0, 0.15, 0), Size = UDim2.new(0.8, 0, 0.3, 0), TextWrapped = true, Parent = root })
+		UI.label({ Text = "Best: wave " .. best, Position = UDim2.new(0.3, 0, 0.47, 0), Size = UDim2.new(0.4, 0, 0.07, 0), Parent = root })
+		if saved then
+			UI.button({ Text = "Continue Run (wave " .. (saved.wave + 1) .. ")", Name = "ContinueRun", Position = UDim2.new(0.2, 0, 0.6, 0), Size = UDim2.new(0.28, 0, 0.12, 0),
+				BackgroundColor3 = C.mint, Parent = root }, function()
+					state.run = Roguelike.load(Config, Data, saved)
+					showRoguelike()
+				end)
+		end
+		local function newRun()
 			state.run = Roguelike.new(Config, Data)
+			saveRun(state.run)
 			showRoguelike()
+		end
+		UI.button({ Text = "Start Run", Position = UDim2.new(saved and 0.52 or 0.36, 0, 0.6, 0), Size = UDim2.new(0.28, 0, 0.12, 0), Parent = root }, function()
+			if saved then confirmSpend("Start a new run? Your saved run (wave " .. saved.wave .. ") will be lost.", "New Run", newRun) else newRun() end
 		end)
+		currentEnter = saved and function() state.run = Roguelike.load(Config, Data, saved); showRoguelike() end or newRun
 		return
 	end
 	run.nextStage = run.nextStage or Roguelike.waveStage(run, Chapters)
 	local st = run.nextStage
-	UI.label({ Text = rogueStats(run), Position = UDim2.new(0.02, 0, 0.12, 0), Size = UDim2.new(0.96, 0, 0.06, 0), Parent = root })
-	local panel = UI.panel({ Position = UDim2.new(0.02, 0, 0.21, 0), Size = UDim2.new(0.56, 0, 0.5, 0), Parent = root })
+	UI.label({ Text = rogueStats(run) .. "   |   Lives " .. (run.lives or 0), Position = UDim2.new(0.02, 0, 0.11, 0), Size = UDim2.new(0.96, 0, 0.055, 0), Parent = root })
+	UI.label({ Text = relicText(run), Name = "Relics", Position = UDim2.new(0.02, 0, 0.165, 0), Size = UDim2.new(0.96, 0, 0.04, 0), TextColor3 = C.muted, Parent = root })
+	local panel = UI.panel({ Position = UDim2.new(0.02, 0, 0.215, 0), Size = UDim2.new(0.56, 0, 0.5, 0), Parent = root })
 	UI.label({ Text = (st.boss and "BOSS WAVE  " or "Next: ") .. st.name, Position = UDim2.new(0.04, 0, 0.04, 0), Size = UDim2.new(0.92, 0, 0.16, 0),
 		TextColor3 = st.boss and C.red or UI.Colors.ink, TextXAlignment = Enum.TextXAlignment.Left, Parent = panel })
 	local names, seen = {}, {}
@@ -2204,12 +2286,16 @@ showRoguelike = function()
 	UI.label({ Text = st.source .. "\nEnemies: " .. table.concat(names, ", ") .. "\nEnemy strength: " .. st.mult .. "%   Enemy base: " .. UI.formatNumber(st.baseHp),
 		Position = UDim2.new(0.04, 0, 0.24, 0), Size = UDim2.new(0.92, 0, 0.5, 0), TextWrapped = true,
 		TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, Parent = panel })
-	UI.label({ Text = "Next boss: wave " .. (math.floor(run.wave / Roguelike.BOSS_EVERY) + 1) * Roguelike.BOSS_EVERY .. "   |   Best: wave " .. math.max(run.best, state.rogueBest or 0),
+	UI.label({ Text = "Next boss: wave " .. (math.floor(run.wave / Roguelike.BOSS_EVERY) + 1) * Roguelike.BOSS_EVERY .. "   |   Best: wave " .. math.max(run.best, bestOf("rogue")),
 		Position = UDim2.new(0.04, 0, 0.8, 0), Size = UDim2.new(0.92, 0, 0.14, 0), TextXAlignment = Enum.TextXAlignment.Left, Parent = panel })
 
-	UI.button({ Text = "Next Wave", Position = UDim2.new(0.62, 0, 0.21, 0), Size = UDim2.new(0.36, 0, 0.14, 0), Parent = root }, function()
+	local function fight()
+		local lineup = Roguelike.battleLineup(run, Config)
+		-- relics add to the lineup's own Cat Combos
+		local fx = Combos.forLineup(lineup)
+		for k, v in pairs(Roguelike.relicFx(run)) do fx[k] = (fx[k] or 0) + v end
 		startBattle(nil, nil, nil, {
-			stage = st, lineup = Roguelike.battleLineup(run, Config), title = st.name, quit = showRoguelike,
+			stage = st, lineup = lineup, title = st.name, quit = showRoguelike, combos = { cat = fx, enemy = {} },
 			onResult = function(ctx)
 				if ctx.win then
 					local r = Roguelike.clearWave(run, st, Data, Config, nil, evolveNeeds(run))
@@ -2218,7 +2304,8 @@ showRoguelike = function()
 						run.banners = Roguelike.offerBanners(run, Gacha); run.banner = 1
 						textLine(ctx.box, claimReward("rogue"), 0.06, 0.42, 0.88, 0.07, Color3.fromRGB(200, 255, 220))
 					end
-					state.rogueBest = math.max(state.rogueBest or 0, run.best); setPref("bestRogue", state.rogueBest)
+					saveRun(run)
+					saveBest("rogue", run.best)
 					textLine(ctx.box, "Wave " .. run.wave .. " cleared!", 0.06, 0.2, 0.88, 0.12, Color3.fromRGB(255, 240, 150))
 					textLine(ctx.box, string.format("+%s XP   +%d Cat Food%s%s", UI.formatNumber(r.xp), r.catfood,
 						r.balls > 0 and ("   +" .. r.balls .. " Gacha Ball" .. (r.balls > 1 and "s" or "")) or "",
@@ -2227,29 +2314,35 @@ showRoguelike = function()
 						ctx.button("Gacha!", 0.1, 0.53, 0.8, 0.18, function() showGacha(run, showRoguelike) end)
 					end
 					ctx.button("Continue", 0.1, 0.75, 0.8, 0.18, showRoguelike)
+				elseif Roguelike.loseWave(run) then
+					saveRun(run)
+					textLine(ctx.box, "Wave lost - you used a life!", 0.06, 0.2, 0.88, 0.12, Color3.fromRGB(255, 220, 160))
+					textLine(ctx.box, "Lives left: " .. run.lives .. ".  Level up or change your lineup and try again.", 0.06, 0.33, 0.88, 0.08)
+					ctx.button("Continue", 0.1, 0.53, 0.8, 0.18, showRoguelike)
+					ctx.button("Title", 0.1, 0.75, 0.8, 0.18, showTitle)
 				else
-					state.rogueBest = math.max(state.rogueBest or 0, run.best); setPref("bestRogue", state.rogueBest)
+					local best = endRun(run)
 					textLine(ctx.box, "Run over! You cleared " .. run.wave .. " wave" .. (run.wave == 1 and "" or "s") .. ".", 0.06, 0.2, 0.88, 0.12, Color3.fromRGB(255, 200, 180))
-					textLine(ctx.box, "Best: wave " .. state.rogueBest, 0.06, 0.33, 0.88, 0.08)
-					state.run = nil
-					ctx.button("New Run", 0.1, 0.53, 0.8, 0.18, function() state.run = Roguelike.new(Config, Data); showRoguelike() end)
+					textLine(ctx.box, "Best: wave " .. best, 0.06, 0.33, 0.88, 0.08)
+					ctx.button("New Run", 0.1, 0.53, 0.8, 0.18, function() state.run = Roguelike.new(Config, Data); saveRun(state.run); showRoguelike() end)
 					ctx.button("Title", 0.1, 0.75, 0.8, 0.18, showTitle)
 				end
 			end,
 		})
-	end)
+	end
+	UI.button({ Text = "Next Wave", Position = UDim2.new(0.62, 0, 0.215, 0), Size = UDim2.new(0.36, 0, 0.14, 0), Parent = root }, fight)
+	currentEnter = fight
 	UI.button({ Text = "Lineup / Upgrade", Position = UDim2.new(0.62, 0, 0.38, 0), Size = UDim2.new(0.36, 0, 0.1, 0),
-		BackgroundColor3 = C.panel, Parent = root }, function() showLineup(showRoguelike, run, run.owned) end)
+		BackgroundColor3 = C.panel, Parent = root }, function() showLineup(function() saveRun(run); showRoguelike() end, run, run.owned) end)
 	UI.button({ Text = "Gacha (" .. run.balls .. " balls)", Position = UDim2.new(0.62, 0, 0.5, 0), Size = UDim2.new(0.36, 0, 0.1, 0),
-		BackgroundColor3 = Color3.fromRGB(220, 200, 255), Parent = root }, function() showGacha(run, showRoguelike) end)
+		BackgroundColor3 = Color3.fromRGB(220, 200, 255), Parent = root }, function() showGacha(run, function() saveRun(run); showRoguelike() end) end)
 	local giveUp = 0
 	local quitBtn
 	quitBtn = UI.button({ Text = "End Run", Position = UDim2.new(0.62, 0, 0.62, 0), Size = UDim2.new(0.36, 0, 0.09, 0),
 		BackgroundColor3 = C.panel, Parent = root }, function()
 			giveUp = giveUp + 1
 			if giveUp < 2 then quitBtn.Text = "Really end the run?"; return end
-			state.rogueBest = math.max(state.rogueBest or 0, run.best); setPref("bestRogue", state.rogueBest)
-			state.run = nil
+			endRun(run)
 			showRoguelike()
 		end)
 	-- the lineup (with levels)
@@ -2261,6 +2354,8 @@ showRoguelike = function()
 		UI.label({ Text = cat and (cat.n[e[2]] or cat.n[1]) or "?", Size = UDim2.new(1, 0, 0.6, 0), TextWrapped = true, Parent = cell })
 		UI.label({ Text = "Lv " .. e[3], Position = UDim2.new(0, 0, 0.6, 0), Size = UDim2.new(1, 0, 0.4, 0), Parent = cell })
 	end
+	-- a relic to pick first (after a boss)
+	if run.relicChoice then showRelicChoice(run, showRoguelike) end
 end
 
 ---------------------------------------------------------------- capsule reveal (Gacha Battle, Uber Fest, Mirror, Penny Pinchers)
@@ -2547,13 +2642,15 @@ local function startSandbox()
 			else
 				if not mode.aiLineup then
 					-- the AI plays a strong random lineup of its own (art loads in the background)
-					mode.aiLineup = VersusAI.lineup(5, Data, Gacha)
+					sb.aiRng = sb.aiRng or Rng.fresh()
+					sb.aiStyle = sb.aiStyle or VersusAI.pickStyle(5, sb.aiRng)
+					mode.aiLineup = VersusAI.lineup(5, Data, Gacha, sb.aiRng, sb.aiStyle)
 					battle.foe.slots = Battle.buildSlots(battle, mode.aiLineup)
 					local keys = {}
 					for _, s in ipairs(battle.foe.slots) do keys[#keys + 1] = "c" .. s.catId .. "_" .. s.form end
 					task.spawn(function() pcall(SpriteAtlas.load, keys) end)
 				end
-				mode.ai = VersusAI.new(battle, "enemy", sb.ai)
+				mode.ai = VersusAI.new(battle, "enemy", sb.ai, sb.aiRng, sb.aiStyle)
 				aiBtn.Text = "Enemy AI: Lv " .. sb.ai
 			end
 			aiBtn.BackgroundColor3 = (sb.ai > 0) and Color3.fromRGB(255, 190, 180) or C.panel
@@ -2764,10 +2861,10 @@ local function startBossRush(ti)
 	mode.onResult = function(ctx)
 		local cleared = br.cleared or 0
 		textLine(ctx.box, claimReward("bossrush", ti, cleared, ctx.win == true), 0.06, 0.42, 0.88, 0.07, Color3.fromRGB(200, 255, 220))
+		local record = saveBest("rush" .. ti, cleared)
 		if ctx.win then
-			state.xp = state.xp + tier.xp
 			textLine(ctx.box, "All " .. #bosses .. " bosses defeated!", 0.06, 0.2, 0.88, 0.12, Color3.fromRGB(255, 240, 150))
-			textLine(ctx.box, "+" .. UI.formatNumber(tier.xp) .. " XP", 0.06, 0.33, 0.88, 0.08, Color3.fromRGB(255, 230, 120))
+			textLine(ctx.box, record and "NEW BEST for this tier!" or ("Best: " .. bestOf("rush" .. ti) .. " bosses"), 0.06, 0.33, 0.88, 0.08, Color3.fromRGB(255, 230, 120))
 		else
 			textLine(ctx.box, "Defeated " .. cleared .. " of " .. #bosses .. " bosses", 0.06, 0.2, 0.88, 0.12, Color3.fromRGB(255, 200, 180))
 			if br.timeout then
@@ -3073,14 +3170,12 @@ local function startEndless()
 	end
 	mode.onResult = function(ctx)
 		local cleared = en.cleared
-		local xp = Extras.endlessXp(cleared)
-		state.xp = state.xp + xp
 		if cleared > 0 then textLine(ctx.box, claimReward("endless", cleared), 0.06, 0.42, 0.88, 0.07, Color3.fromRGB(200, 255, 220)) end
-		local record = cleared > (state.endlessBest or 0)
-		state.endlessBest = math.max(state.endlessBest or 0, cleared); setPref("bestEndless", state.endlessBest)
+		local record, best = saveBest("endless", cleared)
+		state.endlessBest = best
 		textLine(ctx.box, "Survived " .. cleared .. " wave" .. (cleared == 1 and "" or "s") .. (record and "  -  NEW BEST!" or ""),
 			0.06, 0.2, 0.88, 0.12, record and Color3.fromRGB(255, 240, 150) or Color3.new(1, 1, 1))
-		textLine(ctx.box, "+" .. UI.formatNumber(xp) .. " XP     Best: " .. state.endlessBest .. " waves", 0.06, 0.33, 0.88, 0.08, Color3.fromRGB(255, 230, 120))
+		textLine(ctx.box, "Best: " .. best .. " waves", 0.06, 0.33, 0.88, 0.08, Color3.fromRGB(255, 230, 120))
 		ctx.button("Play Again", 0.1, 0.53, 0.8, 0.18, function() startEndless() end)
 		ctx.button("Back", 0.1, 0.75, 0.8, 0.18, function() showEndless() end)
 	end
@@ -3104,7 +3199,7 @@ showEndless = function()
 		.. "How long can your base hold out?",
 		Position = UDim2.new(0.08, 0, 0.16, 0), Size = UDim2.new(0.84, 0, 0.2, 0), TextWrapped = true,
 		TextColor3 = Color3.new(1, 1, 1), TextStrokeTransparency = 0.2, Parent = root })
-	UI.label({ Text = "Best this session: " .. (state.endlessBest or 0) .. " waves     (XP: 400 x wave number for every wave cleared)",
+	UI.label({ Text = "Best: " .. bestOf("endless") .. " waves     (reward: " .. UI.formatNumber(Progression.rewardFor(profile(), "endless", 1).xp) .. " XP and 15 Cat Food per wave cleared)",
 		Position = UDim2.new(0.1, 0, 0.42, 0), Size = UDim2.new(0.8, 0, 0.07, 0),
 		TextColor3 = Color3.fromRGB(255, 245, 170), TextStrokeTransparency = 0.2, Parent = root })
 	UI.button({ Text = "Start Endless", Position = UDim2.new(0.3, 0, 0.56, 0), Size = UDim2.new(0.4, 0, 0.15, 0),
@@ -3113,7 +3208,7 @@ end
 
 ---------------------------------------------------------------- daily challenge (v7)
 local function dailyReward(d)
-	return math.floor((d.stage.xp or 100) * (Config.XP_REWARD_SCALE or 1) * d.xpMult)
+	return Progression.REWARDS.daily.xp
 end
 
 local function startDaily()
@@ -3124,14 +3219,10 @@ local function startDaily()
 	local battle = Battle.new(withPower({ config = Config, data = Data, stage = d.stage, lineup = teamLineup(), rules = rules }))
 	local mode = { battle = battle, stage = d.stage, title = "Daily: " .. d.twist.name, quit = function() showDaily() end }
 	mode.onResult = function(ctx)
-		if ctx.win and state.dailyDone ~= day then
-			local xp = dailyReward(d)
-			state.dailyDone = day
-			state.xp = state.xp + xp
-			state.dailyStreak = (state.dailyStreak or 0) + 1
+		if ctx.win and profile().daily ~= day then
+			local line = claimReward("daily")
 			textLine(ctx.box, "Daily Challenge complete!", 0.06, 0.2, 0.88, 0.12, Color3.fromRGB(255, 240, 150))
-			textLine(ctx.box, "+" .. UI.formatNumber(xp) .. " XP", 0.06, 0.33, 0.88, 0.08, Color3.fromRGB(255, 230, 120))
-			textLine(ctx.box, claimReward("daily"), 0.06, 0.42, 0.88, 0.07, Color3.fromRGB(200, 255, 220))
+			textLine(ctx.box, line, 0.06, 0.33, 0.88, 0.08, Color3.fromRGB(255, 230, 120))
 		elseif ctx.win then
 			textLine(ctx.box, "Won again! (today's reward is already yours)", 0.06, 0.2, 0.88, 0.12)
 		else
@@ -3164,11 +3255,11 @@ showDaily = function()
 	UI.label({ Text = "Twist: " .. d.twist.name, Position = UDim2.new(0.05, 0, 0.28, 0), Size = UDim2.new(0.9, 0, 0.18, 0),
 		TextColor3 = Color3.fromRGB(140, 60, 170), Parent = card })
 	UI.label({ Text = d.twist.desc, Position = UDim2.new(0.05, 0, 0.48, 0), Size = UDim2.new(0.9, 0, 0.16, 0), TextWrapped = true, Parent = card })
-	local done = state.dailyDone == day or profile().daily == day
+	local done = profile().daily == day
 	UI.label({ Text = "A new challenge in " .. UI.formatTime((day + 1) * 86400 - os.time()) .. (done and "   -   today's account reward: collected" or "   -   today's account reward: +500 Cat Food, a Rare Ticket and Catfruit"),
 		Position = UDim2.new(0.08, 0, 0.9, 0), Size = UDim2.new(0.84, 0, 0.05, 0), TextColor3 = Color3.new(1, 1, 1), TextStrokeTransparency = 0.2, Parent = root })
 	currentEnter = startDaily
-	UI.label({ Text = done and "Done for today! Come back tomorrow for a new one." or ("Reward: +" .. UI.formatNumber(dailyReward(d)) .. " XP  (" .. d.xpMult .. "x the stage's XP)"),
+	UI.label({ Text = done and "Done for today! Come back tomorrow for a new one." or ("Reward: +" .. UI.formatNumber(dailyReward(d)) .. " XP  + 500 Cat Food, a Rare Ticket and a Catfruit"),
 		Position = UDim2.new(0.05, 0, 0.72, 0), Size = UDim2.new(0.9, 0, 0.16, 0),
 		TextColor3 = done and Color3.fromRGB(40, 150, 70) or Color3.fromRGB(190, 120, 20), Parent = card })
 	UI.button({ Text = done and "Play Again" or "Start Challenge", Position = UDim2.new(0.3, 0, 0.72, 0), Size = UDim2.new(0.4, 0, 0.14, 0),
@@ -3188,7 +3279,8 @@ local function versusResult(again, claim, back)
 		local draw = ctx.result == "draw"
 		textLine(ctx.box, draw and "Draw!" or (ctx.win and "You win!" or "You lose..."), 0.06, 0.2, 0.88, 0.12,
 			ctx.win and Color3.fromRGB(255, 240, 150) or Color3.fromRGB(255, 200, 180))
-		local reason = ctx.reason or (ctx.battle.timeUp and "Time up! The base with more health left wins.") or nil
+		local reason = ctx.reason or (ctx.battle.timeUp and (ctx.battle.tieBreak and "Time up with equal bases: more enemies defeated wins."
+			or "Time up! The base with more health left wins.")) or nil
 		if reason then textLine(ctx.box, reason, 0.06, 0.33, 0.88, 0.08) end
 		ctx.button("Play Again", 0.1, 0.53, 0.8, 0.18, again)
 		ctx.button("Back", 0.1, 0.75, 0.8, 0.18, function() (back or showVersus)() end)
@@ -3224,10 +3316,14 @@ local function startVersusAI(level, ranked)
 	-- v10: ranked is always Classic with your active team
 	local modeKey = ranked and "classic" or state.vsMode
 	local mine = teamLineup()
-	local mm = VersusModes.build(modeKey, seed, mine, VersusAI.lineup(level, Data, Gacha), Data, Gacha, Config)
+	-- v11: every computer opponent plays one of six styles with a deck of its own (CatAI.lua)
+	local aiRng = Rng.new(Rng.derive(seed, 31))
+	local style = VersusAI.pickStyle(level, aiRng)
+	local styleName = (CatAI.STYLES[style] and CatAI.STYLES[style].name) or style
+	local mm = VersusModes.build(modeKey, seed, mine, VersusAI.lineup(level, Data, Gacha, aiRng, style), Data, Gacha, Config)
 	local function go()
 		local battle = Versus.newBattle(Battle, Config, Data, seed, mm.cat, mm.enemy, mm.rules, mm.baseHp)
-		local ai = VersusAI.new(battle, "enemy", level)
+		local ai = VersusAI.new(battle, "enemy", level, aiRng, style)
 		local onResult
 		if ranked then
 			onResult = versusResult(function() startVersusAI(Progression.rankedAILevel(profile()), true) end, function(ctx)
@@ -3239,7 +3335,7 @@ local function startVersusAI(level, ranked)
 			onResult = versusResult(function() startVersusAI(level) end, function(ctx) return claimReward("vsai", level, ctx.result) end)
 		end
 		startBattle(nil, nil, nil, { battle = battle, stage = battle.stage, side = "cat", ai = ai, extraKeys = modeKeys(mm),
-			title = ranked and ("Ranked vs " .. L.name) or modeTitle(mm, L.name .. " (Lv " .. level .. ")"),
+			title = ranked and ("Ranked vs " .. L.name .. " " .. styleName) or modeTitle(mm, L.name .. " " .. styleName .. " (Lv " .. level .. ")"),
 			quit = function() if ranked then showRanked(state.rankedBack) else showVersus() end end, onResult = onResult })
 	end
 	if mm.pulls then showPulls(mm, "cat", L.name, go, false) else go() end

@@ -112,6 +112,46 @@ tot = rl["r"] + rl["s"] + rl["u"]
 check(tot == 400 and 0.6 < rl["r"] / tot < 0.8 and rl["u"] > 3, f"400 rolls at the game's rates: rare {rl['r']}, super {rl['s']}, uber {rl['u']}; {rl['newCats']} new cats")
 check(rl["buy"], "Gacha Balls can be bought for 150 Cat Food")
 
+# v11: relics, lives and saving a run
+rr = L.execute("""return function()
+local R = Roguelike
+local run = R.new(Config, Data)
+local out = {}
+run.wave = 4
+local s5 = R.waveStage(run, Chapters)
+local r = R.clearWave(run, s5, Data, Config, nil, {})
+out.offer = run.relicChoice and #run.relicChoice or 0
+out.flag = r.relic
+local key = run.relicChoice[1]
+run.relicChoice = { "claws", "life", "lucky" }
+local balls = run.balls
+out.take = R.takeRelic(run, "claws")
+out.noRetake = not R.takeRelic(run, "fur")
+out.atk = R.relicFx(run).atk
+run.relicChoice = { "life" }
+R.takeRelic(run, "life")
+out.lives = run.lives
+out.lose1 = R.loseWave(run); out.lose2 = R.loseWave(run); out.lose3 = R.loseWave(run)
+run.lineup[3] = nil
+run.fruit[30] = 2
+local saved = R.save(run)
+local back = R.load(Config, Data, saved)
+out.same = back.wave == run.wave and back.xp == run.xp and #back.relics == #run.relics and back.fruit[30] == 2
+  and back.lineup[3] == nil and back.lineup[1][1] == run.lineup[1][1] and back.lives == run.lives
+-- relics really work in battle: Sharp Claws as combo effects
+local st = Chapters[1].maps[1].stages[1]
+local b1 = Battle.new({ config = Config, data = Data, stage = st, lineup = { { 0, 1, 10 } }, combos = { cat = R.relicFx(run) } })
+local b0 = Battle.new({ config = Config, data = Data, stage = st, lineup = { { 0, 1, 10 } } })
+local u1, u0 = b1:spawnCat(b1.slots[1], "cat"), b0:spawnCat(b0.slots[1], "cat")
+out.dmg1, out.dmg0 = u1.hits[1][1], u0.hits[1][1]
+return out
+end""")()
+check(rr["offer"] == 3 and rr["flag"], "a boss wave offers 3 relics")
+check(rr["take"] and rr["noRetake"] and rr["atk"] == 15, "a relic is taken once from the offer and adds its effect")
+check(rr["lives"] == 2 and rr["lose1"] and rr["lose2"] and not rr["lose3"], "lives let you retry lost waves, then the run ends")
+check(rr["same"], "a saved run loads back the same")
+check(rr["dmg1"] > rr["dmg0"], "Sharp Claws really adds damage in battle (%s vs %s)" % (rr["dmg1"], rr["dmg0"]))
+
 # a whole run with a simple player: waves, levelling and evolving between them
 run_bot = L.execute("""
 return function(maxWaves)

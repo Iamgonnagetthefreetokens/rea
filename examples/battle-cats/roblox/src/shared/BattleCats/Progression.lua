@@ -703,7 +703,8 @@ function Progression.storyReward(ci, mi, si, first)
 		xp = math.max(R.minXp, math.min(R.maxXp, math.floor(sxp * Progression.STORY_XP))) }
 	if first then
 		r.food = r.food * Progression.FIRST_CLEAR
-		if math.floor(si) == #map.stages then r.tickets = 1 end
+		-- a map's last stage: a Rare Ticket and a Catfruit (for evolving)
+		if math.floor(si) == #map.stages then r.tickets = 1; r.fruit = 1 end
 	end
 	return r
 end
@@ -1102,30 +1103,46 @@ function Progression.saveCustom(p, idx, st)
 	return true, idx
 end
 
--- the roguelike run in progress (so leaving the game doesn't lose it):
--- { floor, lives, gold, cats = { {id, form, lv}, ... }, relics = { "key", ... }, seed, diff }
+-- the roguelike run in progress (so leaving the game doesn't lose it), as Roguelike.save makes it:
+-- { wave, best, catfood, balls, xp, level, lives, cats = { {id, lv, form} }, lineup = { id x10 }, fruit = { {id, n} }, relics, choice }
 function Progression.cleanRogue(r)
-	if type(r) ~= "table" then return nil end
-	local out = { floor = math.max(1, math.min(99, math.floor(tonumber(r.floor) or 1))),
-		lives = math.max(0, math.min(9, math.floor(tonumber(r.lives) or 0))),
-		gold = math.max(0, math.min(1e6, math.floor(tonumber(r.gold) or 0))),
-		seed = math.floor(tonumber(r.seed) or 0) % 2147483647,
-		diff = math.max(1, math.min(5, math.floor(tonumber(r.diff) or 1))), cats = {}, relics = {} }
-	if type(r.cats) == "table" then
-		for i = 1, math.min(10, #r.cats) do
-			local e = r.cats[i]
-			local id = type(e) == "table" and math.floor(tonumber(e[1]) or -1)
-			if id and Data and Data.Cats[id] then
-				out.cats[#out.cats + 1] = { id, math.max(1, math.min(4, math.floor(tonumber(e[2]) or 1))), math.max(1, math.min(130, math.floor(tonumber(e[3]) or 1))) }
-			end
-		end
-	end
-	if type(r.relics) == "table" then
-		for i = 1, math.min(30, #r.relics) do
-			if type(r.relics[i]) == "string" and #r.relics[i] <= 24 then out.relics[#out.relics + 1] = r.relics[i] end
+	if type(r) ~= "table" or type(r.cats) ~= "table" then return nil end
+	local function num(v, lo, hi, d) return math.max(lo, math.min(hi, math.floor(tonumber(v) or d))) end
+	local out = { wave = num(r.wave, 0, 9999, 0), best = num(r.best, 0, 9999, 0), catfood = num(r.catfood, 0, 1e7, 0),
+		balls = num(r.balls, 0, 999, 0), xp = num(r.xp, 0, 1e9, 0), level = num(r.level, 1, 130, 5), lives = num(r.lives, 0, 9, 0),
+		cats = {}, lineup = {}, fruit = {}, relics = {} }
+	local owned = {}
+	for i = 1, math.min(200, #r.cats) do
+		local e = r.cats[i]
+		local id = type(e) == "table" and math.floor(tonumber(e[1]) or -1)
+		if id and Data and Data.Cats[id] and not owned[id] then
+			owned[id] = true
+			out.cats[#out.cats + 1] = { id, num(e[2], 1, 130, 1), num(e[3], 1, #Data.Cats[id].f, 1) }
 		end
 	end
 	if #out.cats == 0 then return nil end
+	for i = 1, 10 do
+		local id = type(r.lineup) == "table" and math.floor(tonumber(r.lineup[i]) or -1) or -1
+		out.lineup[i] = owned[id] and id or -1
+	end
+	if type(r.fruit) == "table" then
+		for i = 1, math.min(80, #r.fruit) do
+			local f = r.fruit[i]
+			if type(f) == "table" and tonumber(f[1]) then out.fruit[#out.fruit + 1] = { math.floor(tonumber(f[1])), num(f[2], 0, 999, 0) } end
+		end
+	end
+	local function strings(list, max)
+		local o = {}
+		if type(list) == "table" then
+			for i = 1, math.min(max, #list) do
+				if type(list[i]) == "string" and #list[i] <= 16 then o[#o + 1] = list[i] end
+			end
+		end
+		return o
+	end
+	out.relics = strings(r.relics, 40)
+	local choice = strings(r.choice, 3)
+	if #choice > 0 then out.choice = choice end
 	return out
 end
 

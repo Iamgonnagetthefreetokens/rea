@@ -432,7 +432,9 @@ check(lua("pm.bests.endless") == 12 and lua("#pm.custom") == 1 and lua("pm.custo
 check(lua("(P.act(pi, 'best', os.time(), nil, 'endless', 7))") and lua("(P.setBest(pi, 'endless', 3))") and lua("pi.bests.endless") == 7, "a best score only goes up")
 L.execute("okS, idx = P.act(pi, 'saveStage', os.time(), nil, 0, { n = 'Doge Land', hp = 99, en = { { 2, 300, 10, 8, 20, true }, { 999999, 1 } } })")
 check(lua("okS") and lua("pi.custom[1].hp") == 1000 and lua("#pi.custom[1].en") == 1, "a custom stage is saved with its numbers kept in range")
-check(lua("(P.act(pi, 'saveRogue', os.time(), nil, { floor = 4, lives = 2, cats = { { 0, 1, 10 } } }))") and lua("pi.rogue.floor") == 4, "a roguelike run can be saved")
+check(lua("(P.act(pi, 'saveRogue', os.time(), nil, { wave = 4, lives = 2, cats = { { 0, 12, 2 }, { -5, 1, 1 } }, lineup = { 0, 77 }, relics = { 'claws' } }))") and lua("pi.rogue.wave") == 4
+      and lua("#pi.rogue.cats") == 1 and lua("pi.rogue.lineup[2]") == -1 and lua("pi.rogue.relics[1]") == "claws", "a roguelike run is saved (and checked)")
+check(lua("(P.act(pi, 'saveRogue', os.time(), nil, nil))") and lua("pi.rogue") is None, "an ended run is cleared")
 L.execute("pt = P.new()")
 check(lua("P.power(pt).rules.trait") == 0, "Trait Training starts at nothing")
 L.execute("pt.power.trait = 30")
