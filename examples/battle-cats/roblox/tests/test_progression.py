@@ -407,6 +407,25 @@ check(len(wl) == 3, "it can name cats to look for: " + ", ".join(lua("Data.Cats[
 check(lua("#Advisor.meta(Advisor.ownedList(P.new()))") == 9, "the meta team of a new account uses its 9 cats")
 L.execute("""
   local all = {}
+  for id, cat in pairs(Data.Cats) do
+    if not Advisor.isPlaceholder(id) and type(cat.f) == "table" and (cat.r or 0) <= 4 then all[#all + 1] = { id, math.min(3, #cat.f), 40, 1 } end
+  end
+  table.sort(all, function(a, b) return a[1] < b[1] end)
+  local team = Advisor.meta(all)
+  local traits, big, meat = {}, 0, 0
+  metaTraits = 0
+  for _, e in ipairs(team) do
+    local f = Data.Cats[e[1]].f[e[2]]
+    for _, t in ipairs(type(f[11]) == "table" and f[11] or {}) do if not traits[t] then traits[t] = true; metaTraits = metaTraits + 1 end end
+    if f[7] >= Advisor.EXPENSIVE then big = big + 1 end
+    if tostring(e[3]):find("Meat") then meat = meat + 1 end
+  end
+  metaBig, metaMeat, metaN = big, meat, #team
+""")
+check(lua("metaN") == 10 and lua("metaMeat") == 2 and lua("metaBig") <= lua("Advisor.MAX_EXPENSIVE") and lua("metaTraits") >= 4,
+      "the meta team: 2 meat shields, at most %d big-cost cats (%d), counters %d traits" % (lua("Advisor.MAX_EXPENSIVE"), lua("metaBig"), lua("metaTraits")))
+L.execute("""
+  local all = {}
   for id, cat in pairs(Data.Cats) do if type(cat.f) == "table" then all[#all + 1] = { id, #cat.f, 30, 1 } end end
   local team = Advisor.suggest(all, red)
   bad = 0

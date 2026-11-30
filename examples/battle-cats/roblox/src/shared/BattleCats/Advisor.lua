@@ -149,8 +149,65 @@ local function isMeat(f)
 	return f and f[7] <= Advisor.MEAT_COST and f[1] > 0
 end
 
+Advisor.EXPENSIVE = 3000      -- deploy cost of a "big" cat; a team carries at most MAX_EXPENSIVE of them
+Advisor.MAX_EXPENSIVE = 7
+Advisor.META_SPREAD = 0.8     -- how fast a trait stops mattering once the team counters it (all-round meta team)
+Advisor.STAGE_SPREAD = 0.2    -- ... for one stage (stack counters for what it mostly throws at you)
+
+-- v11: what the whole game throws at you (every story stage, later chapters count more) - the meta team
+-- is built against this instead of "raw power only", so it covers the traits you will actually meet
+local globalTh
+function Advisor.globalThreats()
+	if globalTh then return globalTh end
+	local w, abil, total = {}, {}, 0
+	for ci, ch in ipairs((Data and Data.Chapters) or {}) do
+		local weight = ci
+		for _, m in ipairs(ch.maps or {}) do
+			for _, st in ipairs(m.stages or {}) do
+				local th = Advisor.threats(st)
+				for t, share in pairs(th.weights) do w[t] = (w[t] or 0) + share * weight end
+				for k, n in pairs(th.abilities) do abil[k] = (abil[k] or 0) + n * weight end
+				total = total + weight
+			end
+		end
+	end
+	local list = {}
+	for t, v in pairs(w) do
+		w[t] = total > 0 and v / total or 0
+		list[#list + 1] = { trait = t, share = w[t] }
+	end
+	table.sort(list, function(a, b) return a.share > b.share end)
+	for k, n in pairs(abil) do abil[k] = total > 0 and n / total or 0 end
+	globalTh = { weights = w, list = list, abilities = abil, bosses = {}, total = total, meta = true }
+	return globalTh
+end
+
+-- the same threats, with traits the team already counters worth less (so the next pick covers something new)
+local function residual(th, covered)
+	if not th then return nil end
+	local w = {}
+	local decay = th.meta and Advisor.META_SPREAD or Advisor.STAGE_SPREAD
+	for t, share in pairs(th.weights) do w[t] = share / (1 + decay * (covered[t] or 0)) end
+	return { weights = w, list = th.list, abilities = th.abilities, bosses = th.bosses, total = th.total, meta = th.meta }
+end
+
+local function roleOf(f)
+	if f[9] == 1 then return "area" end
+	if f[6] >= 450 then return "range" end
+	return "melee"
+end
+
+local function defaultWhy(s)
+	return s.f[9] == 1 and "Area attacker" or (s.f[6] >= 450 and "Long range" or "Strong all-rounder")
+end
+
 -- the best `size` cats out of `owned` against `th` (nil th = all-round meta)
 -- returns { {id, form, why}, ... }, the team as { {id, form} } for Progression.setTeam
+-- How it builds a team (the way players clear hard stages in the original):
+--   1) 2 meat shields - cheap cats with the most health for their price, to stall enemies in front of the damage
+--   2) damage dealers one at a time, each scored by power x how well it counters what is LEFT uncovered,
+--      with a bonus for the first long-range and area attacker, and at most MAX_EXPENSIVE big-cost cats
+--   3) a Cat Combo swap when a cat you own completes one and costs little power
 function Advisor.suggest(owned, th, size)
 	size = size or 10
 	local scored = {}
@@ -159,14 +216,20 @@ function Advisor.suggest(owned, th, size)
 		if f then
 			local power = Progression.catPower(e[1], e[2], e[3], e[4])
 			local mult, why = Advisor.counter(f, th)
-			-- long range helps against bosses; area attacks help against crowds
-			if th and #th.bosses > 0 and f[6] >= 450 then mult = mult + 0.1 end
 			scored[#scored + 1] = { id = e[1], form = e[2], power = power, score = power * mult, why = why, f = f,
-				cost = math.max(f[7], 1) }
+				cost = math.max(f[7], 1), role = roleOf(f) }
 		end
 	end
 	local picked, used = {}, {}
-	-- 1) meat shields: cheap cats with the most health for their price
+	local covered, roles, expensive = {}, {}, 0
+	local function take(s, why)
+		picked[#picked + 1] = { s.id, s.form, why, s = s }
+		used[s.id] = true
+		roles[s.role] = (roles[s.role] or 0) + 1
+		if s.cost >= Advisor.EXPENSIVE then expensive = expensive + 1 end
+		for _, t in ipairs(type(s.f[11]) == "table" and s.f[11] or {}) do covered[t] = (covered[t] or 0) + 1 end
+	end
+	-- 1) meat shields
 	local meats = {}
 	for _, s in ipairs(scored) do if isMeat(s.f) then meats[#meats + 1] = s end end
 	table.sort(meats, function(a, b)
@@ -174,30 +237,74 @@ function Advisor.suggest(owned, th, size)
 		if ha ~= hb then return ha > hb end
 		return a.id < b.id
 	end)
-	for i = 1, math.min(Advisor.MEAT_SHIELDS, #meats, size) do
-		local s = meats[i]
-		picked[#picked + 1] = { s.id, s.form, "Meat shield (" .. s.cost .. "c)" }
-		used[s.id] = true
+	for i = 1, math.min(Advisor.MEAT_SHIELDS, #meats, size) do take(meats[i], "Meat shield (" .. meats[i].cost .. "c)") end
+	-- 2) damage dealers, greedy on what is still uncovered
+	while #picked < size do
+		local rth = residual(th, covered)
+		local best, bestV, bestWhy
+		for _, s in ipairs(scored) do
+			if not used[s.id] and (s.cost < Advisor.EXPENSIVE or expensive < Advisor.MAX_EXPENSIVE) then
+				local mult, why = Advisor.counter(s.f, rth)
+				local v = s.power * mult
+				if (roles[s.role] or 0) == 0 and s.role ~= "melee" then v = v * 1.2 end
+				if th and #th.bosses > 0 and s.f[6] >= 450 then v = v * 1.1 end
+				if not best or v > bestV or (v == bestV and s.id < best.id) then best, bestV, bestWhy = s, v, why end
+			end
+		end
+		if not best then
+			-- only big-cost cats are left: allow them rather than leave the slot empty
+			for _, s in ipairs(scored) do
+				if not used[s.id] and (not best or s.score > best.score) then best = s end
+			end
+			if not best then break end
+			bestWhy = best.why
+		end
+		take(best, bestWhy or defaultWhy(best))
 	end
-	-- 2) everything else by score (power x how well it counters this stage)
-	table.sort(scored, function(a, b)
-		if a.score ~= b.score then return a.score > b.score end
-		return a.id < b.id
-	end)
-	for _, s in ipairs(scored) do
-		if #picked >= size then break end
-		if not used[s.id] then
-			used[s.id] = true
-			picked[#picked + 1] = { s.id, s.form, s.why or (s.f[9] == 1 and "Area attacker" or (s.f[6] >= 450 and "Long range" or "Strong all-rounder")) }
+	-- 3) one Cat Combo swap: a cat you own completes a combo; it replaces the weakest damage dealer if
+	-- that costs at most 15% of the team's score
+	local C = Advisor.Combos
+	if C and C.near and #picked >= 3 then
+		local lineup, ownedSet, byId = {}, {}, {}
+		for _, e in ipairs(picked) do lineup[#lineup + 1] = { e[1], e[2] } end
+		for _, s in ipairs(scored) do ownedSet[s.id] = true; byId[s.id] = s end
+		local total = 0
+		for _, e in ipairs(picked) do total = total + e.s.score end
+		local ok, near = pcall(C.near, lineup, ownedSet, 1)
+		for _, nc in ipairs(ok and near or {}) do
+			local m = nc.missing[1]
+			local s = byId[m[1]]
+			local eff = C.EFFECTS and C.EFFECTS[nc.combo.t]
+			if s and s.form >= m[2] and eff and eff.key ~= "xp" and not used[s.id] then
+				-- the weakest non-meat, non-member pick
+				local members = {}
+				for _, cm in ipairs(nc.combo.c) do members[cm[1]] = true end
+				local wi
+				for i, e in ipairs(picked) do
+					if not isMeat(e.s.f) and not members[e[1]] and (not wi or e.s.score < picked[wi].s.score) then wi = i end
+				end
+				if wi and (picked[wi].s.score - s.score) <= 0.15 * total then
+					used[picked[wi][1]] = nil
+					used[s.id] = true
+					picked[wi] = { s.id, s.form, "Completes combo " .. tostring(nc.combo.n), s = s }
+					break
+				end
+			end
 		end
 	end
-	local slots = {}
-	for i, e in ipairs(picked) do slots[i] = { e[1], e[2] } end
-	return picked, slots
+	local slots, out = {}, {}
+	for i, e in ipairs(picked) do
+		slots[i] = { e[1], e[2] }
+		out[i] = { e[1], e[2], e[3] }
+	end
+	return out, slots
 end
 
+-- the best all-round team: built against everything the story throws at you
 function Advisor.meta(owned, size)
-	return Advisor.suggest(owned, nil, size)
+	local th = Advisor.globalThreats()
+	if not th or not next(th.weights) then th = nil end
+	return Advisor.suggest(owned, th, size)
 end
 
 -- cats you don't own that would do well against `th`: { {id, form, why, rarity} }

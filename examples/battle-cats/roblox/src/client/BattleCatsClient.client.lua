@@ -2493,7 +2493,10 @@ local SANDBOX_MAX_ROWS = 60
 local function sandboxEntries(kind)
 	local out = {}
 	if kind == "cat" then
-		for id, c in pairs(Data.Cats) do out[#out + 1] = { id = id, name = c.n[1] or ("Cat " .. id), names = c.n } end
+		-- every released cat (unreleased ones in the data only have test stats)
+		for id, c in pairs(Data.Cats) do
+			if not Advisor.isPlaceholder(id) then out[#out + 1] = { id = id, name = c.n[1] or ("Cat " .. id), names = c.n } end
+		end
 	else
 		for id, e in pairs(Data.Enemies) do
 			if e.n and e.n ~= "" then out[#out + 1] = { id = id, name = e.n, names = { e.n } } end
@@ -4863,21 +4866,21 @@ showTeams = function(back)
 		UI.button({ Text = "Use This Team", Position = UDim2.new(0.365, 0, 0.17, 0), Size = UDim2.new(0.09, 0, 0.07, 0),
 			BackgroundColor3 = Color3.fromRGB(190, 255, 200), Parent = root }, function() serverCall("useTeam", idx); again() end)
 	end
-	-- v10: fill this team with your strongest cats (2 meat shields + the 8 best)
+	-- v10/v11: fill this team: 2 meat shields + counters for the story's enemies, covering different traits
 	local metaBtn = UI.button({ Text = "Meta Team", Position = UDim2.new(0.46, 0, 0.17, 0), Size = UDim2.new(0.075, 0, 0.07, 0),
 		BackgroundColor3 = C.sky, Parent = root }, function()
 			local team, slots = Advisor.meta(Advisor.ownedList(profile()))
-			UI.confirm(root, "Fill " .. p.teams[idx].name .. " with your strongest cats? (2 meat shields + your 8 best)", "Fill Team", function()
+			UI.confirm(root, "Fill " .. p.teams[idx].name .. " with an all-round team? (2 meat shields + counters for the story's enemies, covering different traits)", "Fill Team", function()
 				if serverCall("setTeam", idx, slots) then
 					local names = {}
-					for i = 1, math.min(3, #team) do names[#names + 1] = catName(team[i][1], team[i][2]) end
+					for i = 3, math.min(5, #team) do names[#names + 1] = catName(team[i][1], team[i][2]) .. " (" .. tostring(team[i][3]) .. ")" end
 					teamsState.flash = "Meta team set: " .. table.concat(names, ", ") .. "..."
 					toast(p.teams[idx].name .. ": meta team set", C.green)
 				end
 				again()
 			end)
 		end)
-	tip(metaBtn, "Auto-build the best team from the cats you own")
+	tip(metaBtn, "Auto-build an all-round team from your cats (for one stage, Team Tips on the stage screen is better)")
 	UI.button({ Text = "Edit Team", Position = UDim2.new(0.54, 0, 0.17, 0), Size = UDim2.new(0.08, 0, 0.07, 0),
 		BackgroundColor3 = Color3.fromRGB(255, 236, 150), Parent = root }, function()
 			local st = teamView(idx)

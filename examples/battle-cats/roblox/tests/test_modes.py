@@ -616,6 +616,30 @@ check(ex["boss"] and not ex["metalEarly"], "Endless: a boss every 5th wave, no m
 check(ex["same"] and ex["differ"] >= 10 and ex["ok"] and ex["runs"], f"Daily Challenge: same for everyone on a day, changes on {ex['differ']}/13 other days, its rules run")
 check(ex["desc"] > 0, "Cat Guide describes abilities in plain words: " + str(ex["descText"]))
 
+# v11: AI levels are a real ladder - the top level beats the lower ones in mirror matches
+lad = L.execute("""
+  local function duel(seed, la, A, B)
+    local b = Versus.newBattle(Battle, Config, Data, seed, la, la, {}, Versus.BASE_HP)
+    local a1 = CatAI.new(b, "cat", { level = A, rng = Rng.new(seed + 5) })
+    local a2 = CatAI.new(b, "enemy", { level = B, rng = Rng.new(seed + 9) })
+    local n = 0
+    while not b.result and n < 30 * 60 * 6 do a1:step(); a2:step(); b:step(); n = n + 1 end
+    return b.result
+  end
+  local out = { hiW = 0, n = 0 }
+  for k = 1, 4 do
+    local seed = 5000 + k * 17
+    local la = VersusAI.lineup(3, Data, Gacha, Rng.new(seed))
+    for _, lo in ipairs({ 1, 3 }) do
+      if duel(seed, la, 6, lo) == "win" then out.hiW = out.hiW + 1 end
+      if duel(seed, la, lo, 6) == "lose" then out.hiW = out.hiW + 1 end
+      out.n = out.n + 2
+    end
+  end
+  return out
+""")
+check(lad["hiW"] >= lad["n"] * 0.7, "Mythic AI beats Kitten and Fighter in mirror matches (%d / %d)" % (lad["hiW"], lad["n"]))
+
 # the server script and client compile
 for path in [HERE.parent / "src" / "server" / "VersusServer.server.lua", HERE.parent / "src" / "client" / "BattleCatsClient.client.lua"]:
     ok = L.eval("function(src) return loadstring(src) ~= nil end")(path.read_text("utf-8"))

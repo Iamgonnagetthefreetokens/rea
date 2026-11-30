@@ -32,15 +32,19 @@ local function sibling(name)
 end
 local Rng = sibling("Rng")
 
+-- (tuned in v11 with round-robin AI-vs-AI matches: over-investing in the Worker Cat loses Cat vs Cat
+-- battles, so the best levels upgrade it only as far as they need; deciding every frame is not better
+-- than every ~10 frames - it just over-spends on shields)
 -- think = frames between decisions; mistake = chance to skip a decision; save = saves for its best cat;
--- wallet = Worker Cat levels it aims for; cannon = uses the Cat Cannon; smart = reads threats / panics
+-- wallet = Worker Cat levels it aims for; cannon = uses the Cat Cannon; smart = reads threats / panics;
+-- sloppy = chance a decision is a beginner's one (whatever cat is ready, the cannon at nothing)
 CatAI.LEVELS = {
-	{ name = "Kitten",    think = 36, mistake = 0.35, save = false, wallet = 2,  cannon = false, smart = false, saveWait = 900, saveCap = 1 },
-	{ name = "Alley Cat", think = 22, mistake = 0.18, save = false, wallet = 4,  cannon = true,  smart = false, saveWait = 900, saveCap = 1 },
-	{ name = "Fighter",   think = 13, mistake = 0.08, save = true,  wallet = 7,  cannon = true,  smart = true, saveWait = 900, saveCap = 1 },
-	{ name = "Champion",  think = 7,  mistake = 0.03, save = true,  wallet = 10, cannon = true,  smart = true, saveWait = 900, saveCap = 1 },
-	{ name = "Legend",    think = 4,  mistake = 0,    save = true,  wallet = 12, cannon = true,  smart = true, saveWait = 900, saveCap = 1 },
-	{ name = "Mythic",    think = 2,  mistake = 0,    save = true,  wallet = 12, cannon = true,  smart = true, saveWait = 900, saveCap = 1 },
+	{ name = "Kitten",    think = 40, mistake = 0.35, sloppy = 0.55, save = false, wallet = 2, cannon = false, smart = false, saveWait = 900, saveCap = 1 },
+	{ name = "Alley Cat", think = 24, mistake = 0.18, sloppy = 0.3,  save = false, wallet = 3, cannon = true,  smart = false, saveWait = 900, saveCap = 1 },
+	{ name = "Fighter",   think = 18, mistake = 0.1,  sloppy = 0.1,  save = true,  wallet = 8, cannon = true,  smart = true,  saveWait = 900, saveCap = 1 },
+	{ name = "Champion",  think = 14, mistake = 0.05, sloppy = 0.03, save = true,  wallet = 6, cannon = true,  smart = true,  saveWait = 900, saveCap = 1 },
+	{ name = "Legend",    think = 12, mistake = 0.02, sloppy = 0,    save = true,  wallet = 5, cannon = true,  smart = true,  saveWait = 900, saveCap = 1 },
+	{ name = "Mythic",    think = 10, mistake = 0,    sloppy = 0,    save = true,  wallet = 4, cannon = true,  smart = true,  saveWait = 900, saveCap = 1 },
 }
 
 -- shields = meat shields it keeps on the field; walletAdd = Worker Cat levels on top of its level's;
@@ -178,6 +182,20 @@ function CatAI:step()
 	self.wait = L.think + self.rng(0, math.max(1, math.floor(L.think / 2)))
 	self.decisions = self.decisions + 1
 	if self:mistake() then return end
+	-- beginner moves: send whatever is ready (often the wrong cat at the wrong time), waste the cannon
+	local sl = self.L.sloppy or 0
+	if sl > 0 and self.rng(1, 1000) <= sl * 1000 then
+		local ready = {}
+		for i, s in ipairs(ctl.slots) do
+			if s.cooldown <= 0 and ctl.money >= s.cost then ready[#ready + 1] = i end
+		end
+		if #ready > 0 then
+			if ctl:deploy(ready[self.rng(1, #ready)]) then self.deployed = self.deployed + 1 end
+		elseif L.cannon and ctl:cannonReady() and self.rng(1, 3) == 1 then
+			ctl:fireCannon()
+		end
+		return
+	end
 
 	local info = self:read()
 	local roles = self:roles()
@@ -194,6 +212,8 @@ function CatAI:step()
 	-- 2) Worker Cat: when the field is quiet enough
 	local cost = ctl:walletUpgradeCost()
 	local cap = math.max(1, L.wallet + S.walletAdd)
+	-- later in a long battle, room for the big cats
+	if L.lateWallet and (b.frame or 0) >= (L.lateAt or 3600) then cap = cap + L.lateWallet end
 	if cost and ctl.walletLevel < cap and ctl.money >= cost and not danger then
 		local cheapest = math.huge
 		for _, r in ipairs(roles) do if r.shield and r.cost < cheapest then cheapest = r.cost end end
@@ -239,7 +259,7 @@ function CatAI:step()
 			if r.shield then alive = alive + (info.byCat[r.s.catId] or 0) end
 		end
 		local maxField = b.cfg.MAX_CATS_ON_FIELD or 50
-		local limit = L.smart and math.min(S.shields * 3, math.floor(maxField * 0.35)) or maxField
+		local limit = L.smart and math.min(S.shields * 3, math.floor(maxField * 0.35)) or math.min(S.shields * 5, maxField)
 		if saving then limit = math.min(limit, S.shields + 1) end
 		for _, r in ipairs(roles) do
 			if r.shield and alive < limit and (not L.smart or info.mine < maxField - 6) then
