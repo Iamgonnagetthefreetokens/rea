@@ -199,7 +199,9 @@ function CatAI:step()
 
 	local info = self:read()
 	local roles = self:roles()
-	local danger = L.smart and info.foes > 0 and (info.foeFront < 0.28 or (info.myBaseShare < 0.6 and info.foeFront < 0.45))
+	-- (v12: trained CPUs tune how early they panic - their Caution)
+	local dFront, dShare = S.dangerFront or 0.28, S.dangerShare or 0.6
+	local danger = L.smart and info.foes > 0 and (info.foeFront < dFront or (info.myBaseShare < dShare and info.foeFront < dFront + 0.17))
 
 	-- 1) Cat Cannon: a crowd near the base, a boss pushing, or (smart) a big wave in range
 	if L.cannon and ctl:cannonReady() then
@@ -217,7 +219,7 @@ function CatAI:step()
 	if cost and ctl.walletLevel < cap and ctl.money >= cost and not danger then
 		local cheapest = math.huge
 		for _, r in ipairs(roles) do if r.shield and r.cost < cheapest then cheapest = r.cost end end
-		local quiet = info.near == 0 or self.styleKey == "economist"
+		local quiet = info.near == 0 or self.styleKey == "economist" or S.greedy
 		if quiet or ctl.money >= cost + (cheapest < math.huge and cheapest or 0) then
 			if ctl:upgradeWallet() and self.level <= 2 then return end
 		end

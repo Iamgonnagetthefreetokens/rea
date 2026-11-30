@@ -94,8 +94,8 @@ function AIArena.startDuel(spec, deps)
 	local rules = spec.rules or { timeLimit = AIArena.TIME_LIMIT }
 	local battle = deps.Versus.newBattle(deps.Battle, deps.Config, deps.Data, seed, spec.a.lineup, spec.b.lineup, rules, spec.baseHp or AIArena.BASE_HP)
 	local ais = {
-		a = CatAI.new(battle, "cat", { level = spec.a.level, style = spec.a.style, rng = Rng.new(Rng.derive(seed, 11)) }),
-		b = CatAI.new(battle, "enemy", { level = spec.b.level, style = spec.b.style, rng = Rng.new(Rng.derive(seed, 12)) }),
+		a = CatAI.new(battle, "cat", { level = spec.a.level, style = spec.a.style, tweak = spec.a.tweak, rng = Rng.new(Rng.derive(seed, 11)) }),
+		b = CatAI.new(battle, "enemy", { level = spec.b.level, style = spec.b.style, tweak = spec.b.tweak, rng = Rng.new(Rng.derive(seed, 12)) }),
 	}
 	return { battle = battle, ais = ais, seed = seed, frames = 0 }
 end

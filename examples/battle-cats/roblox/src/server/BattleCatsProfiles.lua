@@ -39,6 +39,8 @@ local Rng = require(BC:WaitForChild("Rng"))
 -- v11: Cat Combos in every battle (both server scripts share these modules)
 local Combos = require(BC:WaitForChild("Combos"))
 Battle.Combos = Combos.setup({ Data = Data, List = require(DataFolder:WaitForChild("Combos")) })
+-- v12: CPU Farm / Bot Cups simulate whole battles on the server; let other players run in between
+if Progression.Bots then Progression.Bots.setYield(function() task.wait() end) end
 
 local Profiles = {}
 Profiles.Progression = Progression
@@ -259,7 +261,7 @@ local function handle(player, action, a, b, c, d)
 			if tier then addCommunity(math.max(0, math.min(tier.hp, math.floor(tonumber(c) or 0)))) end
 		end
 		-- big moments are saved straight away
-		if action == "pull" or action == "ascend" then task.spawn(save, player, e) end
+		if action == "pull" or action == "ascend" or action == "botNew" or action == "cupPlay" then task.spawn(save, player, e) end
 	end
 	return { ok = ok, result = result, profile = p, community = (action == "claim") and communityNow() or nil }
 end

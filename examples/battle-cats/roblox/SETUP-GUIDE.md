@@ -1,6 +1,6 @@
 # Battle Cats for Roblox: Setup Guide (no coding needed)
 
-*Version 11: a full audit, AI vs AI, a Stage Maker, a smarter computer, real late-game progression, and everything saved.*
+*Version 12: train your own computer players on the CPU Farm, enter them in Bot Cups, and the old story mode is back as Sandbox Story.*
 
 This guide takes you from nothing to playing the 2D Battle Cats game in Roblox. You never have to write or edit code. Every step is a click or a download.
 
@@ -22,6 +22,9 @@ This guide takes you from nothing to playing the 2D Battle Cats game in Roblox. 
   - **AI Arena** (new in v11): watch computer players battle each other. Pick both decks yourself, or watch a league of up to 256 AIs, or see how 200 AIs do on one stage.
   - **Stage Maker** (new in v11): build your own stages, play them, and share them with a code.
   - **XP Stages** (new in v11): big XP for levelling your cats, a few times a day.
+  - **Sandbox Story** (new in v12): the old story mode. Use any cat at any level on any stage.
+  - **CPU Farm** (new in v12): make your own computer players, like amiibo. Train them, customise them, and send them to farm stages for rewards while you're away.
+  - **Bot Cups** (new in v12): enter your CPUs in tournaments against rival CPUs for prizes and titles.
 - a **Cat Guide** to browse all 772 cats, watch each form move, and read its stats and abilities
 - **your own collection (new in v8)**: roll the real capsules with Cat Food to build up the cats you really own, make **teams**, power cats up past the original game with **stars** and **Ascension**, and take your team into the team modes and the new weekly **Raids** against giant bosses. Your progress is saved.
 
@@ -518,6 +521,46 @@ Version 11 checked every mode and fixed what didn't work. Everything the game sh
 - **Everything is saved:** your cats, teams, Power Ups, items, best scores, custom stages, your roguelike run and your settings.
 - If neither base falls before time runs out, the side that defeated clearly more units wins.
 - The Sandbox spawn list shows every released cat. The title screen has PLAY plus 15 modes (AI ARENA and STAGE MAKER are new).
+
+### CPU Farm, Bot Cups and Sandbox Story (v12)
+
+**Sandbox Story (title screen).** This is the story mode from before your account existed. Every chapter and stage is open. Press **Lineup (any cat)** to pick any 10 cats in any form. Wins give **sandbox XP**, which you spend on the Upgrade screen to level those cats. Your Power Ups and items don't apply, and Sandbox Story doesn't give account rewards. Your sandbox clears and XP last until you leave the game.
+
+**CPU Farm (title screen).** CPUs are computer players that you own and train, like amiibo.
+
+1. Press **Create your first CPU** and pick a starting personality, such as Rusher, Turtle or Swarm. Your first CPU is free. Slots 2 to 6 cost Cat Food.
+2. **Train:** pick Easy, Even or Hard rivals. Press **Watch a Match** to watch one, or **Quick Train ×5** to run five at once. Training gives your CPU XP. Higher levels think faster and make fewer mistakes. At Lv 3 it uses the Cat Cannon, at Lv 4 it saves up for big cats, and at Lv 6 it defends its base in an emergency. Lv 50 plays like the Mythic AI.
+3. **It learns.** Each match, your CPU tries a slightly different version of its 7 traits:
+
+   | Trait | What it controls |
+   |---|---|
+   | Aggression | how much it attacks |
+   | Defense | how many meat shields it keeps in front |
+   | Greed | how far it levels the Worker Cat |
+   | Patience | whether it saves up for big cats |
+   | Range | how much it prefers long-range cats |
+   | Trigger | when it fires the Cat Cannon |
+   | Caution | how early it starts defending |
+
+   A win keeps the new idea, and a loss moves it the other way. The bars on the CPU Farm screen show what it has learned. **Brain** explains exactly what it will do.
+4. **Spar:** fight your CPU yourself in Cat vs Cat. It copies how you play: your meat shields, how much you push, your cats' range, how far you level the Worker Cat, and when you fire the cannon.
+5. **Stages & Jobs:** pick any story stage. **Watch Run** or **Quick Run** lets your CPU play it with its team, and your Power Ups apply. The first time any of your CPUs clears a stage, you get that stage's reward. Once your CPU has cleared a stage, press **Farm Here** to start a job that earns Cat Food and XP every hour, for up to 12 hours. **Explore Chapter** starts a job that tries the next uncleared stage of the chapter every 2 hours. Press **Collect All** on the CPU Farm screen to collect.
+6. **Customize:** change the name, colour, catchphrase and title (titles come from winning cups). You can also:
+   - set every trait, or start again from a preset
+   - **lock** traits so learning never changes them
+   - set the learning speed (Off, Slow, Normal or Fast) and how much it experiments
+   - turn copying you on or off
+   - pick its **team** from your cats (empty means it uses your active team)
+   - **Forget Learning** to reset its traits to what you set
+
+**Bot Cups (title screen).** Tap the **CPU** button to choose which CPU enters. There are 12 cups:
+
+- The Kitten Cup needs Lv 1, and the Grand Cat Cup needs Lv 50.
+- Each cup has 8 or 16 CPUs and its own Cat vs Cat rules: Classic, Fever Rush, Glass Cannon, Penny Pinchers, Mirror Match or Uber Fest.
+
+Press **Enter** to see the bracket. Each round, press **Watch My Match** to watch your CPU's match, or **Play Round** to play it straight away. The match you watch is exactly the one that counts. The champion gets the cup's prize, a one-time first-win bonus of Rare Tickets and Catfruit, and a new title. Runners-up get a smaller prize. Playing the same cup again on the same day pays a quarter of the prize.
+
+The title screen now has PLAY plus 18 modes in 5 columns.
 
 ---
 

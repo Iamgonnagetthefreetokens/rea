@@ -730,6 +730,91 @@ def main() -> int:
     M.xpStages = xpWon and xpGain >= 30000 and leftText:find("5 left") ~= nil and atk1 == atk0 + 1
     one("Back"); frames(1)
 
+    collectgarbage("collect")
+    -- v12 SANDBOX STORY: the old story mode (any cat, every stage open, sandbox XP)
+    one("SANDBOX STORY"); frames(2)
+    local sbOpen = hasText("Sandbox Story") and byName("SandboxXp") ~= nil and #M.buttons(gui, "Lineup (any cat)") == 1
+    local xpBefore = byName("SandboxXp").Text
+    local sbRows = M.buttons(gui, "sandbox XP")
+    M.click(sbRows[1]); M.runTasks(0)
+    frames(30, 1/30); forceEnd("win")
+    got = play(300, { "Stages" })
+    local sbWin = hasText("Stage cleared!") and (#M.buttons(gui, "Next Stage") > 0 or #M.buttons(gui, "Retry") > 0)
+    one("Stages"); frames(2)
+    local xpAfter = byName("SandboxXp").Text
+    local sbTag = #M.findAll(gui, function(c) return c.Name == "Tag" and c.Text == "CLEARED" end) > 0
+    say("sandbox story: rows " .. #sbRows .. ", won " .. tostring(sbWin) .. ", '" .. xpBefore .. "' -> '" .. xpAfter .. "', cleared tag " .. tostring(sbTag))
+    M.sandboxStory = sbOpen and #sbRows > 0 and sbWin and xpAfter ~= xpBefore and sbTag
+    one("Back"); frames(1)
+
+    collectgarbage("collect")
+    -- v12 CPU FARM: make a CPU, train it (watched + quick), stages & jobs, customise, brain, spar
+    one("CPU FARM"); frames(1)
+    clickName("BotFirst"); frames(1)
+    clickName("Preset_rusher"); frames(1)
+    local nBots = #prof().bots.list
+    clickName("BotTrain"); frames(1)
+    clickName("BotWatchTrain"); M.runTasks(0)
+    frames(30, 1/30); forceEnd("win")
+    got = play(300, { "Watch Another" })
+    local watchedCount = prof().bots.list[1].m
+    one("Back"); frames(1)
+    prof().bots.trainNext = 0
+    clickName("BotQuickTrain"); frames(1)
+    local trained = prof().bots.list[1].m
+    local logged = hasText("WIN ") or hasText("LOSS")
+    one("Back"); frames(1)
+    clickName("BotStages"); frames(2)
+    clickName("BotQuickStage"); frames(1)
+    local b1 = prof().bots.list[1]
+    local stageRun = b1.m == trained + 1
+    local cleared1 = b1.cl["EoC:1:1"] ~= nil
+    clickName("BotFarm"); frames(1)
+    local farmJob = prof().bots.list[1].job and prof().bots.list[1].job.kind
+    clickName("BotExplore"); frames(1)
+    local exploreJob = prof().bots.list[1].job and prof().bots.list[1].job.kind
+    one("Back"); frames(1)
+    local jobLine = byName("BotJob").Text
+    clickName("BotEdit"); frames(1)
+    clickName("Color_3"); clickName("TraitUp_aggro"); clickName("TraitLock_range"); clickName("EditLearn")
+    clickName("BotSave"); frames(1)
+    b1 = prof().bots.list[1]
+    local edited = b1.c == 3 and b1.lock.range == true and b1.lr == 3 and b1.set.aggro == 100
+    clickName("BotBrain"); frames(1)
+    local brain = hasText("Skill: thinks every")
+    one("Close"); frames(1)
+    clickName("BotSpar"); M.runTasks(0)
+    frames(30, 1/30); forceEnd("win")
+    got = play(300, { "Play Again" })
+    local sparred = hasText("You win!") and prof().bots.list[1].sl == 1
+    one("Back"); frames(1)
+    say("cpu farm: bots " .. nBots .. ", watched " .. watchedCount .. ", trained " .. trained .. ", stage run " .. tostring(stageRun) .. " (cleared " .. tostring(cleared1) ..
+      "), jobs " .. tostring(farmJob) .. "/" .. tostring(exploreJob) .. ", '" .. jobLine:sub(1, 60) .. "', edited " .. tostring(edited) .. ", brain " .. tostring(brain) .. ", spar " .. tostring(sparred))
+    M.cpuFarm = nBots == 1 and watchedCount == 1 and trained == 1 + 5 and logged and stageRun and (farmJob == "farm" or not cleared1)
+      and exploreJob == "explore" and jobLine:find("Exploring") ~= nil and edited and brain and sparred
+    one("Back"); frames(1)
+
+    -- v12 BOT CUPS: enter the Kitten Cup, play a round, watch your next match
+    one("BOT CUPS"); frames(1)
+    clickName("Cup_kitten"); frames(1)
+    clickName("CupEnter"); frames(1)
+    local inCup = prof().bots.cup ~= nil and byName("CupPlay") ~= nil
+    clickName("CupPlay"); frames(1)
+    local r1 = prof().bots.cup.res[1] ~= nil and #prof().bots.cup.res[1] == 4
+    local watchedCup = "finished"
+    if not prof().bots.cup.place then
+      prof().bots.busy = nil
+      clickName("CupWatch"); M.runTasks(0)
+      frames(30, 1/30); forceEnd("win")
+      got = play(300, { "Bracket" })
+      watchedCup = tostring(got)
+      one("Bracket"); frames(1)
+    end
+    local cupStatus = byName("CupStatus").Text
+    say("bot cups: entered " .. tostring(inCup) .. ", round 1 " .. tostring(r1) .. ", watched " .. watchedCup .. ", '" .. cupStatus .. "'")
+    M.botCups = inCup and r1 and (watchedCup == "Bracket" or watchedCup == "finished") and prof().bots.cup.res[2] ~= nil or (prof().bots.cup.place ~= nil and r1)
+    one("Back"); frames(1); one("Back"); frames(1)
+
     BattleMod.new = origNew
     say("instances created " .. M.instances .. ", alive " .. M.alive)
     local SA = require(M.service("ReplicatedStorage").BattleCats.SpriteAtlas)
@@ -759,7 +844,8 @@ def main() -> int:
                        ("room10", "the private room did not work"), ("meta10", "Meta Team did not work"),
                        ("teamOwnedOnly", "the team editor offered cats you don't own"), ("combosWindow", "the Cat Combos window did not open"),
                        ("arenaExhibition", "the AI Arena exhibition did not work"), ("arenaLeague", "the AI League did not work"),
-                       ("arenaTrials", "Stage Trials did not work"), ("stageMaker", "the Stage Maker did not work"), ("xpStages", "XP Stages / Cat Attack Up did not work")):
+                       ("arenaTrials", "Stage Trials did not work"), ("stageMaker", "the Stage Maker did not work"), ("xpStages", "XP Stages / Cat Attack Up did not work"),
+                       ("sandboxStory", "Sandbox Story did not work"), ("cpuFarm", "the CPU Farm did not work"), ("botCups", "Bot Cups did not work")):
         if not M[flag]:
             print("FAIL:", what)
             return 1

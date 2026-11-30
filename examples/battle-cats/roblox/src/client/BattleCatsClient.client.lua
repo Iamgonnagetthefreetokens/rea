@@ -182,6 +182,7 @@ local showPowerUp, showRanked, showAdvice, showRoom
 local showArena, showExhibition, showLeague, showTrials
 local showStageMaker, showStageEditor
 local showXpStages
+local showSandboxStory, showCpuFarm, showBotCups   -- v12
 
 ---------------------------------------------------------------- account (v8): your real cats, teams and Cat Food
 -- The server keeps the profile (ServerScriptService.BattleCatsProfiles) and checks everything; with no
@@ -483,7 +484,7 @@ showTitle = function()
 			BackgroundColor3 = C.panel, Parent = root }, c[2])
 		tip(b, c[3])
 	end
-	-- PLAY + a 4 x 3 grid of modes, evenly spaced
+	-- PLAY + a 5 x 4 grid of modes, evenly spaced
 	local play = UI.button({ Text = "PLAY", Position = UDim2.new(0.36, 0, 0.31, 0), Size = UDim2.new(0.28, 0, 0.12, 0), maxText = 60, Parent = root },
 		showStageSelect)
 	tip(play, "Story mode: " .. #Chapters .. " chapters of the original stages (Enter)")
@@ -506,6 +507,10 @@ showTitle = function()
 		{ "LINEUP", C.panel, function() editActiveTeam(showTitle) end, "Your active team: the 10 cats you take into Story, Endless, Daily and Cat vs Cat" },
 		{ "AI ARENA", Color3.fromRGB(190, 205, 255), function() showArena() end, "Watch computer players battle: exhibitions, a 256-AI league and stage trials" },
 		{ "STAGE MAKER", Color3.fromRGB(255, 215, 170), function() showStageMaker() end, "Build your own stages, play them and share them with a code" },
+		-- v12
+		{ "SANDBOX STORY", Color3.fromRGB(200, 255, 170), function() showSandboxStory() end, "The old story mode: any cat at any level, every stage open (no account rewards)" },
+		{ "CPU FARM", Color3.fromRGB(170, 240, 210), function() showCpuFarm() end, "Make and train your own computer players - they learn, farm stages and earn while you're away" },
+		{ "BOT CUPS", Color3.fromRGB(255, 220, 120), function() showBotCups() end, "Enter your trained CPUs in knockout cups for prizes and titles" },
 	}
 	local badges = {
 		["DAILY CHALLENGE"] = (p.daily ~= today) and "!" or nil,
@@ -514,7 +519,16 @@ showTitle = function()
 		["MY CATS & TEAMS"] = (ready > 0) and tostring(ready) or nil,
 		["POWER UP"] = (Progression.powerReady(p) > 0) and tostring(Progression.powerReady(p)) or nil,
 	}
-	local cols, w, gapX, h, gapY, y0 = 4, 0.2, 0.015, 0.074, 0.012, 0.455
+	-- v12: CPU jobs with something to collect
+	if p.bots and Progression.Bots then
+		local n, now = 0, os.time()
+		for _, b in ipairs(p.bots.list or {}) do
+			local pe = Progression.Bots.pending(b, now)
+			if pe and ((pe.food or 0) > 0 or (pe.tries or 0) > 0) then n = n + 1 end
+		end
+		if n > 0 then badges["CPU FARM"] = tostring(n) end
+	end
+	local cols, w, gapX, h, gapY, y0 = 5, 0.17, 0.012, 0.074, 0.012, 0.455
 	for i, m in ipairs(TITLE_MODES) do
 		local c, r = (i - 1) % cols, math.floor((i - 1) / cols)
 		-- (a short last row is centred)
@@ -529,7 +543,7 @@ showTitle = function()
 	walletLine(root, 0.1, 0.83, 0.8, 0.055)
 	UI.label({ Text = "Enter: play   -   Esc: back   -   battle keys 1-0 deploy, Q worker, E cannon, P pause   -   Help has the rest",
 		Position = UDim2.new(0.05, 0, 0.91, 0), Size = UDim2.new(0.9, 0, 0.04, 0), TextColor3 = C.muted, Parent = root })
-	UI.label({ Text = "v11", Position = UDim2.new(0.93, 0, 0.955, 0), Size = UDim2.new(0.06, 0, 0.035, 0), TextColor3 = C.muted,
+	UI.label({ Text = "v12", Position = UDim2.new(0.93, 0, 0.955, 0), Size = UDim2.new(0.06, 0, 0.035, 0), TextColor3 = C.muted,
 		TextXAlignment = Enum.TextXAlignment.Right, Parent = root })
 	-- once a day, the login bonus
 	if not state.loginShown and (not p.login or p.login.day ~= today) then
@@ -656,12 +670,14 @@ local HELP = {
 	{ "Menus", "Esc or Backspace goes back. Enter starts the main thing on a screen (PLAY on the title, your next stage on Stage Select). Hover over buttons for a short explanation." },
 	{ "Your account", "Win battles for Cat Food and XP. POWER UP spends XP on your base's health, Cat Cannon and Worker Cat; clearing stages opens plus levels and Treasures. Cat Food buys GACHA capsules." },
 	{ "Teams & Ranked", "Stars (+8% each) and Ascension make cats stronger. Tips on a stage and Meta Team build teams for you. RANKED: rated matches online or vs the computer; Private Room plays a friend." },
+	{ "Sandbox Story", "The old story mode: every stage open, any cat in any form. Wins give sandbox XP to level those cats. No account rewards." },
+	{ "CPU Farm & Bot Cups", "Train your own CPUs: they learn from every match and copy you in Spar. Send them to farm stages, then win Bot Cups for prizes." },
 }
 showHelp = function(back)
 	setScreen()
 	gradient(Color3.fromRGB(190, 225, 255), Color3.fromRGB(70, 110, 170))
 	header("HELP", back)
-	local cols, w, gapX, h, gapY = 2, 0.465, 0.03, 0.255, 0.025
+	local cols, w, gapX, h, gapY = 2, 0.465, 0.03, 0.19, 0.02
 	for i, hItem in ipairs(HELP) do
 		local c, r = (i - 1) % cols, math.floor((i - 1) / cols)
 		local box = UI.panel({ Position = UDim2.new(0.02 + c * (w + gapX), 0, 0.12 + r * (h + gapY), 0), Size = UDim2.new(w, 0, h, 0), Parent = root })
@@ -672,26 +688,42 @@ showHelp = function(back)
 end
 
 ---------------------------------------------------------------- stage select
-showStageSelect = function()
+-- SB = Sandbox Story (v12): the old story mode - any cat at any level, every stage open, sandbox XP
+local function stageSelectScreen(SB)
+	local again = SB and showSandboxStory or showStageSelect
+	local play = SB and function(ci, mi, si) state.sbPlay(ci, mi, si) end or startBattle
 	setScreen()
 	currentBack = showTitle
 	local p = profile()
+	state.sbClears = state.sbClears or {}
+	local function isCleared(ci, mi, si)
+		if SB then return state.sbClears[Progression.stageKey(ci, mi, si) or ""] ~= nil end
+		return Progression.cleared(p, ci, mi, si)
+	end
 	state.chapter = math.max(1, math.min(state.chapter, #Chapters))
 	state.map = math.max(1, math.min(state.map, #Chapters[state.chapter].maps))
 	gradient(Color3.fromRGB(255, 236, 190), Color3.fromRGB(255, 214, 150))
-	UI.label({ Text = "Select a Stage", Position = UDim2.new(0.02, 0, 0.02, 0), Size = UDim2.new(0.27, 0, 0.08, 0),
+	UI.label({ Text = SB and "Sandbox Story" or "Select a Stage", Position = UDim2.new(0.02, 0, 0.02, 0), Size = UDim2.new(0.27, 0, 0.08, 0),
 		TextXAlignment = Enum.TextXAlignment.Left, Parent = root })
 	local progress = UI.label({ Text = "", Position = UDim2.new(0.3, 0, 0.035, 0), Size = UDim2.new(0.2, 0, 0.05, 0),
 		TextColor3 = C.muted, TextXAlignment = Enum.TextXAlignment.Left, Parent = root })
 	-- v10: Power Ups (your base's health and more) right where you need them
 	local pw = Progression.power(p)
-	local powerBtn = UI.button({ Text = "Power Up", Position = UDim2.new(0.51, 0, 0.025, 0), Size = UDim2.new(0.14, 0, 0.07, 0),
+	if SB then
+		-- (the sandbox lineup: every cat and form; its levels come from sandbox XP)
+		UI.label({ Text = "Sandbox XP " .. UI.formatShort(state.xp), Name = "SandboxXp", Position = UDim2.new(0.51, 0, 0.025, 0), Size = UDim2.new(0.14, 0, 0.07, 0),
+			TextColor3 = C.accentDark, Parent = root })
+		local lb = UI.button({ Text = "Lineup (any cat)", Name = "Lineup", Position = UDim2.new(0.66, 0, 0.025, 0), Size = UDim2.new(0.17, 0, 0.07, 0), Parent = root },
+			function() showLineup(showSandboxStory) end)
+		tip(lb, "Pick any 10 cats in any form and level them up with sandbox XP")
+	end
+	local powerBtn = (not SB) and UI.button({ Text = "Power Up", Position = UDim2.new(0.51, 0, 0.025, 0), Size = UDim2.new(0.14, 0, 0.07, 0),
 		BackgroundColor3 = Color3.fromRGB(210, 190, 255), Parent = root }, function() showPowerUp(showStageSelect) end)
-	tip(powerBtn, "Your base has " .. UI.formatNumber(pw.catBaseHp) .. " HP - spend XP to make it (and the Cat Cannon, Worker Cat...) stronger")
-	if Progression.powerReady(p) > 0 then UI.badge(powerBtn, tostring(Progression.powerReady(p)), C.green) end
-	local lineupBtn = UI.button({ Text = "Team: " .. ((p.teams[p.team] and p.teams[p.team].name) or "Team"), Name = "Lineup", Position = UDim2.new(0.66, 0, 0.025, 0),
+	if powerBtn then tip(powerBtn, "Your base has " .. UI.formatNumber(pw.catBaseHp) .. " HP - spend XP to make it (and the Cat Cannon, Worker Cat...) stronger") end
+	if powerBtn and Progression.powerReady(p) > 0 then UI.badge(powerBtn, tostring(Progression.powerReady(p)), C.green) end
+	local lineupBtn = (not SB) and UI.button({ Text = "Team: " .. ((p.teams[p.team] and p.teams[p.team].name) or "Team"), Name = "Lineup", Position = UDim2.new(0.66, 0, 0.025, 0),
 		Size = UDim2.new(0.17, 0, 0.07, 0), Parent = root }, function() editActiveTeam(showStageSelect) end)
-	tip(lineupBtn, "Your active team (your cats at their real levels) - pick the 10 cats you take into battle")
+	if lineupBtn then tip(lineupBtn, "Your active team (your cats at their real levels) - pick the 10 cats you take into battle") end
 	UI.button({ Text = "Back", Position = UDim2.new(0.84, 0, 0.025, 0), Size = UDim2.new(0.14, 0, 0.07, 0),
 		BackgroundColor3 = C.panel, Parent = root }, showTitle)
 
@@ -701,8 +733,12 @@ showStageSelect = function()
 	local stagesPanel = UI.panel({ Position = UDim2.new(0.38, 0, 0.215, 0), Size = UDim2.new(0.6, 0, 0.635, 0), Parent = root })
 	-- v11: battle items (like the original's): switch them on for your next story battle; they are used up when it starts
 	state.items = state.items or {}
-	UI.label({ Text = "Items", Position = UDim2.new(0.02, 0, 0.865, 0), Size = UDim2.new(0.06, 0, 0.06, 0), Parent = root })
-	for i, it in ipairs(Progression.ITEMS) do
+	if SB then
+		UI.label({ Text = "Any cat, any level, every stage open. Wins give sandbox XP to level your sandbox cats (no account rewards).",
+			Position = UDim2.new(0.02, 0, 0.865, 0), Size = UDim2.new(0.96, 0, 0.06, 0), TextColor3 = C.ink, Parent = root })
+	end
+	UI.label({ Text = "Items", Visible = not SB, Position = UDim2.new(0.02, 0, 0.865, 0), Size = UDim2.new(0.06, 0, 0.06, 0), Parent = root })
+	for i, it in ipairs(SB and {} or Progression.ITEMS) do
 		local x = 0.085 + (i - 1) * 0.2275
 		local n = Progression.itemCount(p, it.id)
 		if n <= 0 then state.items[it.id] = nil end
@@ -712,7 +748,7 @@ showStageSelect = function()
 			BackgroundColor3 = on and Color3.fromRGB(150, 230, 150) or (n > 0 and C.panel or Color3.fromRGB(215, 215, 215)), Parent = root }, function()
 				if n <= 0 then toast("You have no " .. it.name .. " - press Buy (" .. it.cost .. " Cat Food)", C.red); return end
 				state.items[it.id] = not on or nil
-				showStageSelect()
+				again()
 			end)
 		tip(t, it.desc .. ". Switch it on, then start a story stage.")
 		UI.button({ Text = "Buy", Name = "Buy_" .. it.id, Position = UDim2.new(x + 0.17, 0, 0.865, 0), Size = UDim2.new(0.05, 0, 0.06, 0),
@@ -720,7 +756,7 @@ showStageSelect = function()
 				confirmSpend("Buy 1 " .. it.name .. " for " .. it.cost .. " Cat Food?", "Buy", function()
 					local ok, why = serverCall("buyItem", it.id, 1)
 					if ok then toast(it.name .. " x" .. tostring(why), C.green) else toast((why == "food") and "Not enough Cat Food" or "Can't buy that now", C.red) end
-					showStageSelect()
+					again()
 				end)
 			end)
 	end
@@ -728,18 +764,19 @@ showStageSelect = function()
 	local stages = UI.scroller({ Position = UDim2.new(0.02, 0, 0.02, 0), Size = UDim2.new(0.96, 0, 0.96, 0), Parent = stagesPanel })
 	make("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder, Parent = maps })
 	make("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder, Parent = stages })
-	UI.label({ Text = "Enter: play your next stage     Esc: back     First clears pay x" .. Progression.FIRST_CLEAR .. " Cat Food, a map's last stage a Rare Ticket",
+	UI.label({ Text = SB and "Enter: play your next stage     Esc: back     Sandbox Story: clears are kept for this session"
+		or ("Enter: play your next stage     Esc: back     First clears pay x" .. Progression.FIRST_CLEAR .. " Cat Food, a map's last stage a Rare Ticket"),
 		Position = UDim2.new(0.02, 0, 0.935, 0), Size = UDim2.new(0.96, 0, 0.045, 0), TextColor3 = C.muted, Parent = root })
 
 	local function mapProgress(ci, mi)
 		local map = Chapters[ci].maps[mi]
 		local n = 0
-		for si = 1, #map.stages do if Progression.cleared(p, ci, mi, si) then n = n + 1 end end
+		for si = 1, #map.stages do if isCleared(ci, mi, si) then n = n + 1 end end
 		return n, #map.stages
 	end
 	local function nextStage(ci, mi)
 		local map = Chapters[ci].maps[mi]
-		for si = 1, #map.stages do if not Progression.cleared(p, ci, mi, si) then return si end end
+		for si = 1, #map.stages do if not isCleared(ci, mi, si) then return si end end
 		return nil
 	end
 	local function tag(row, text, color)
@@ -763,18 +800,20 @@ showStageSelect = function()
 				if e[7] == 1 then bosses[#bosses + 1] = n end
 				if not seen[n] then seen[n] = true; names[#names + 1] = n end
 			end
-			local done = Progression.cleared(p, state.chapter, state.map, si)
+			local done = isCleared(state.chapter, state.map, si)
 			local color = (#bosses > 0) and Color3.fromRGB(255, 214, 200) or C.panel
 			if si == nxt then color = Color3.fromRGB(255, 240, 160) end
 			local row = UI.button({
 				LayoutOrder = si, Size = UDim2.new(1, -12, 0, h), BackgroundColor3 = color,
 				Text = "", Parent = stages,
-			}, function() startBattle(state.chapter, state.map, si) end)
+			}, function() play(state.chapter, state.map, si) end)
 			UI.label({ Text = si .. ". " .. st.name, Size = UDim2.new(0.58, 0, 0.5, 0), TextXAlignment = Enum.TextXAlignment.Left, Parent = row })
 			local reward = Progression.storyReward(state.chapter, state.map, si, not done)
 			-- what a win here really pays (the first clear pays more: x3 food, a ticket for a finished map)
-			UI.label({ Text = ((not done) and "1st clear: +" or "+") .. UI.formatShort(reward.xp) .. " XP +" .. reward.food .. " food"
-				.. ((reward.tickets or 0) > 0 and " +ticket" or ""),
+			local rewardLine = ((not done) and "1st clear: +" or "+") .. UI.formatShort(reward.xp) .. " XP +" .. reward.food .. " food"
+				.. ((reward.tickets or 0) > 0 and " +ticket" or "")
+			if SB then rewardLine = "+" .. UI.formatShort((tonumber(st.xp) or 0) * (Config.XP_REWARD_SCALE or 1)) .. " sandbox XP" end
+			UI.label({ Text = rewardLine,
 				Position = UDim2.new(0.58, 0, 0, 0), Size = UDim2.new(0.42, 0, 0.45, 0), TextXAlignment = Enum.TextXAlignment.Right,
 				TextColor3 = (not done) and C.accentDark or nil, Parent = row })
 			local shown = {}
@@ -789,7 +828,7 @@ showStageSelect = function()
 			if done then tag(row, "CLEARED", C.green) elseif si == nxt then tag(row, "NEXT", C.accentDark) end
 			-- v10: the best team for this stage
 			local tipsBtn = UI.button({ Text = "Tips", Name = "Tips", Position = UDim2.new(0.66, 0, 0.54, 0), Size = UDim2.new(0.16, 0, 0.42, 0),
-				BackgroundColor3 = C.sky, ZIndex = 3, Parent = row }, function() showAdvice(state.chapter, state.map, si, showStageSelect) end)
+				BackgroundColor3 = C.sky, ZIndex = 3, Parent = row }, function() showAdvice(state.chapter, state.map, si, again) end)
 			tip(tipsBtn, "Which cats work best here")
 		end
 		-- scroll so your next stage is in view
@@ -810,23 +849,25 @@ showStageSelect = function()
 		end
 		if state.map > 9 then maps.CanvasPosition = Vector2.new(0, (state.map - 9) * (h + 6)) end
 	end
-	local nTabs = #Chapters + 1
+	local nTabs = #Chapters + (SB and 0 or 1)
 	for ci, ch in ipairs(Chapters) do
 		UI.button({ LayoutOrder = ci, Size = UDim2.new((1 - 0.01 * (nTabs - 1)) / nTabs, 0, 1, 0), Text = ch.name,
 			BackgroundColor3 = (ci == state.chapter) and C.accent or C.panel, Parent = tabs },
-			function() state.chapter = ci; state.map = 1; setPref("chapter", ci); setPref("map", 1); showStageSelect() end)
+			function() state.chapter = ci; state.map = 1; setPref("chapter", ci); setPref("map", 1); again() end)
 	end
 	-- v11: XP Stages (Sweet XP)
-	local xpTab = UI.button({ LayoutOrder = nTabs, Name = "XpStages", Size = UDim2.new((1 - 0.01 * (nTabs - 1)) / nTabs, 0, 1, 0), Text = "XP Stages",
+	local xpTab = (not SB) and UI.button({ LayoutOrder = nTabs, Name = "XpStages", Size = UDim2.new((1 - 0.01 * (nTabs - 1)) / nTabs, 0, 1, 0), Text = "XP Stages",
 		BackgroundColor3 = Color3.fromRGB(255, 200, 230), Parent = tabs }, function() showXpStages() end)
-	tip(xpTab, "Big XP for levelling your cats - " .. Progression.xpPlaysLeft(p, Extras.dayNumber()) .. " rewarded clears left today")
+	if xpTab then tip(xpTab, "Big XP for levelling your cats - " .. Progression.xpPlaysLeft(p, Extras.dayNumber()) .. " rewarded clears left today") end
 	-- Enter plays the next stage you haven't cleared
 	currentEnter = function()
 		local si = nextStage(state.chapter, state.map) or 1
-		startBattle(state.chapter, state.map, si)
+		play(state.chapter, state.map, si)
 	end
 	task.defer(function() renderMaps(); renderStages() end)
 end
+showStageSelect = function() stageSelectScreen(false) end
+showSandboxStory = function() stageSelectScreen(true) end
 
 ---------------------------------------------------------------- cat combos (v11)
 -- a window over the current screen: the combos a lineup has, and the ones it is one cat away from
@@ -5130,6 +5171,783 @@ showRaids = function()
 			TextColor3 = Color3.new(1, 1, 1), TextStrokeTransparency = 0.2, Parent = root })
 	end
 end
+
+---------------------------------------------------------------- v12: Sandbox Story battles, CPU Farm and Bot Cups
+-- (one function so its helpers don't add to the script's top-level locals)
+;(function()
+	local Bots = Progression.Bots
+	local GOLD = Color3.fromRGB(255, 240, 150)
+	local MINT = Color3.fromRGB(200, 255, 220)
+	local function col(i)
+		local c = Bots.COLORS[i] or Bots.COLORS[1]
+		return Color3.fromRGB(c[1], c[2], c[3])
+	end
+	local function myBots()
+		local p = profile()
+		p.bots = p.bots or Bots.clean(nil)
+		return p.bots, p
+	end
+	local function copy(t)
+		local o = {}
+		for k, v in pairs(t or {}) do o[k] = v end
+		return o
+	end
+	local function placeName(n)
+		if n == 1 then return "Champion" elseif n == 2 then return "Runner-up" end
+		return "Top " .. n
+	end
+	local function modeName(key)
+		local m = VersusModes.BY_KEY[key]
+		return m and m.name or key
+	end
+	-- a window over the screen (Esc closes it: it is named "Popup")
+	local function popup(title, w, h)
+		local shade = make("TextButton", { Name = "Popup", Text = "", AutoButtonColor = false, Size = UDim2.new(1, 0, 1, 0),
+			BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0.45, BorderSizePixel = 0, ZIndex = 300, Parent = root })
+		local box = UI.panel({ AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0), Size = UDim2.new(w, 0, h, 0), ZIndex = 301, Parent = shade })
+		UI.label({ Text = title, Position = UDim2.new(0.04, 0, 0.03, 0), Size = UDim2.new(0.7, 0, 0.11, 0), TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 302, Parent = box })
+		UI.button({ Text = "Close", Position = UDim2.new(0.78, 0, 0.03, 0), Size = UDim2.new(0.19, 0, 0.11, 0), BackgroundColor3 = C.panel, ZIndex = 302, Parent = box },
+			function() shade:Destroy() end)
+		return box, shade
+	end
+	local function bar(parent, x, y, w, h, frac, color, z)
+		local bg = make("Frame", { Position = UDim2.new(x, 0, y, 0), Size = UDim2.new(w, 0, h, 0), BackgroundColor3 = Color3.fromRGB(225, 225, 225),
+			BorderSizePixel = 0, ZIndex = z or 2, Parent = parent }, { UI.corner(0.4) })
+		make("Frame", { Size = UDim2.new(math.max(0.02, math.min(1, frac)), 0, 1, 0), BackgroundColor3 = color, BorderSizePixel = 0, ZIndex = (z or 2) + 1, Parent = bg }, { UI.corner(0.4) })
+		return bg
+	end
+	local function watchDuel(spec, title, names, done, back)
+		local sim = AIArena.startDuel(spec, Bots.deps())
+		watchSim(sim, title, names, done, back)
+		return sim
+	end
+	local function lvUp(n, name) if (n or 0) > 0 then toast(name .. " reached a new level!", GOLD, 3) end end
+
+	------------------------------------------------------------ Sandbox Story (the old story mode)
+	state.sbPlay = function(ci, mi, si)
+		state.sbClears = state.sbClears or {}
+		local map = Chapters[ci] and Chapters[ci].maps[mi]
+		local stage = map and map.stages[si]
+		if not stage then return showSandboxStory() end
+		local lineup = lineupOf(state)
+		if #lineup == 0 then
+			toast("Your sandbox lineup is empty - pick some cats", C.red, 3)
+			return showLineup(showSandboxStory)
+		end
+		-- (sandbox: the cats' own stats - no Power Ups or items)
+		local battle = Battle.new({ config = Config, data = Data, stage = stage, lineup = lineup })
+		startBattle(ci, mi, si, { battle = battle, stage = stage, noItems = true, quit = showSandboxStory, title = stage.name,
+			retry = function() state.sbPlay(ci, mi, si) end,
+			onResult = function(ctx)
+				local nextSi, nextMi = si + 1, mi
+				if not map.stages[nextSi] then nextSi, nextMi = 1, mi + 1 end
+				local hasNext = Chapters[ci].maps[nextMi] ~= nil
+				if ctx.win then
+					local k = Progression.stageKey(ci, mi, si)
+					local first = not state.sbClears[k]
+					state.sbClears[k] = true
+					local gain = math.floor((tonumber(stage.xp) or 0) * (Config.XP_REWARD_SCALE or 1))
+					state.xp = state.xp + gain
+					textLine(ctx.box, first and "Stage cleared! (first time)" or "Stage cleared!", 0.06, 0.2, 0.88, 0.1, GOLD)
+					textLine(ctx.box, "+" .. UI.formatNumber(gain) .. " sandbox XP (" .. UI.formatShort(state.xp) .. " total)", 0.06, 0.32, 0.88, 0.08, MINT)
+					if hasNext then
+						ctx.button("Next Stage", 0.1, 0.53, 0.8, 0.18, function() state.map = nextMi; state.sbPlay(ci, nextMi, nextSi) end)
+					end
+				else
+					textLine(ctx.box, "Level up your cats or try others", 0.06, 0.24, 0.88, 0.1)
+					ctx.button("Lineup", 0.1, 0.53, 0.8, 0.18, function() showLineup(showSandboxStory) end)
+				end
+				ctx.button("Retry", 0.1, 0.75, 0.38, 0.18, function() state.sbPlay(ci, mi, si) end)
+				ctx.button("Stages", 0.52, 0.75, 0.38, 0.18, showSandboxStory)
+			end })
+	end
+
+	------------------------------------------------------------ CPU Farm
+	local farm = { sel = 1, diff = 2, log = {}, ci = 1, mi = 1, si = 1 }
+	local showBotTrain, showBotStages, showBotEdit, startSpar, showCup
+
+	local function jobText(bot, now)
+		if not bot.job then return "Idle - give it a job in Stages & Jobs" end
+		local pe = Bots.pending(bot, now)
+		if bot.job.kind == "farm" then
+			local ci, mi, si = Bots.parseKey(bot.job.k)
+			local name = ci and Chapters[ci].maps[mi].stages[si].name or "?"
+			return string.format("Farming %s: +%s food +%s XP waiting%s", name, UI.formatNumber(pe.food), UI.formatShort(pe.xp), pe.full and " (full)" or "")
+		end
+		local ch = Chapters[bot.job.ci]
+		local ck = Bots.chapterKey(bot.job.ci)
+		return string.format("Exploring %s (%d/%d): %d tries ready%s", ch and ch.name or "?", bot.prog[ck] or 0, Bots.chapterSize(bot.job.ci), pe.tries,
+			pe.full and " (full)" or (", next in " .. UI.formatTime(pe.next)))
+	end
+
+	local function newBotPopup()
+		local B, p = myBots()
+		local slot = #B.list + 1
+		local cost = (#B.list >= B.slots) and Bots.SLOT_COST[B.slots + 1] or 0
+		if slot > Bots.MAX then toast("You have the most CPUs (" .. Bots.MAX .. ")", C.red); return end
+		local box = popup(cost > 0 and ("New CPU slot: " .. UI.formatNumber(cost) .. " Cat Food") or "New CPU", 0.7, 0.62)
+		UI.label({ Text = "Pick its starting personality (you can change everything later):", Position = UDim2.new(0.04, 0, 0.16, 0),
+			Size = UDim2.new(0.92, 0, 0.08, 0), TextColor3 = C.muted, ZIndex = 302, Parent = box })
+		for k, pr in ipairs(Bots.PRESETS) do
+			local cx, cy = (k - 1) % 3, math.floor((k - 1) / 3)
+			local b = UI.button({ Text = pr.name, Name = "Preset_" .. pr.key, Position = UDim2.new(0.04 + cx * 0.315, 0, 0.3 + cy * 0.3, 0), Size = UDim2.new(0.29, 0, 0.24, 0),
+				BackgroundColor3 = C.sky, ZIndex = 302, Parent = box }, function()
+					local function go()
+						local ok, why = serverCall("botNew", nil, pr.key)
+						if ok then
+							toast("Say hello to " .. myBots().list[why].n .. "!", C.green, 3)
+							showCpuFarm(why)
+						else
+							toast((why == "food") and "Not enough Cat Food" or "Can't make a CPU now", C.red)
+						end
+					end
+					if cost > 0 then confirmSpend("Buy CPU slot " .. slot .. " for " .. UI.formatNumber(cost) .. " Cat Food?", "Buy", go) else go() end
+				end)
+			local st = CatAI.STYLES[pr.key]
+			tip(b, st and st.desc or pr.name)
+		end
+	end
+
+	local function brainPopup(bot)
+		local box = popup(bot.n .. "'s brain", 0.72, 0.7)
+		for k, line in ipairs(Bots.describe(bot)) do
+			UI.label({ Text = line, Position = UDim2.new(0.05, 0, 0.16 + (k - 1) * 0.1, 0), Size = UDim2.new(0.9, 0, 0.085, 0),
+				TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 302, Parent = box })
+		end
+	end
+
+	showCpuFarm = function(sel)
+		setScreen()
+		local B, p = myBots()
+		if sel then farm.sel = sel end
+		farm.sel = math.max(1, math.min(farm.sel, math.max(1, #B.list)))
+		gradient(Color3.fromRGB(170, 230, 200), Color3.fromRGB(40, 90, 80))
+		header("CPU FARM", showTitle)
+		local now = os.time()
+		local waiting = 0
+		for _, b in ipairs(B.list) do
+			local pe = Bots.pending(b, now)
+			if pe and ((pe.food or 0) > 0 or (pe.tries or 0) > 0) then waiting = waiting + 1 end
+		end
+		local coll = UI.button({ Text = "Collect All", Name = "BotCollect", Position = UDim2.new(0.53, 0, 0.025, 0), Size = UDim2.new(0.15, 0, 0.07, 0),
+			BackgroundColor3 = C.mint, Parent = root }, function()
+				local ok, res = serverCall("botCollect")
+				if ok and type(res) == "table" then
+					local food, xp, clears, ups = 0, 0, 0, 0
+					for _, r in ipairs(res) do
+						food = food + (r.food or 0); xp = xp + (r.xp or 0); clears = clears + #(r.clears or {}); ups = ups + (r.up or 0)
+					end
+					toast("+" .. UI.formatNumber(food) .. " Cat Food  +" .. UI.formatShort(xp) .. " XP" .. ((clears > 0) and ("  -  " .. clears .. " stages cleared") or ""), C.green, 4)
+					if ups > 0 then toast("Your CPUs gained " .. ups .. " level" .. ((ups > 1) and "s" or "") .. "!", GOLD, 3) end
+				elseif res == "busy" then
+					toast("Just a moment...", C.red)
+				end
+				showCpuFarm()
+			end)
+		tip(coll, "Collect what every CPU's job has earned (Explore runs its waiting stage attempts now)")
+		if waiting > 0 then UI.badge(coll, tostring(waiting), C.green) end
+		UI.button({ Text = "Bot Cups", Name = "FarmCups", Position = UDim2.new(0.69, 0, 0.025, 0), Size = UDim2.new(0.15, 0, 0.07, 0),
+			BackgroundColor3 = Color3.fromRGB(255, 215, 140), Parent = root }, function() showBotCups() end)
+
+		-- your CPUs
+		local left = UI.panel({ Position = UDim2.new(0.02, 0, 0.12, 0), Size = UDim2.new(0.26, 0, 0.8, 0), Parent = root })
+		local cardH = 0.118
+		for i, bot in ipairs(B.list) do
+			local y = 0.015 + (i - 1) * (cardH + 0.012)
+			local card = UI.button({ Text = "", Name = "BotCard_" .. i, Position = UDim2.new(0.04, 0, y, 0), Size = UDim2.new(0.92, 0, cardH, 0),
+				BackgroundColor3 = (i == farm.sel) and C.accent or C.panel, Parent = left }, function() showCpuFarm(i) end)
+			make("Frame", { Position = UDim2.new(0, 0, 0.1, 0), Size = UDim2.new(0.06, 0, 0.8, 0), BackgroundColor3 = col(bot.c), BorderSizePixel = 0, Parent = card }, { UI.corner(0.4) })
+			UI.label({ Text = bot.n, Position = UDim2.new(0.1, 0, 0.02, 0), Size = UDim2.new(0.88, 0, 0.5, 0), TextXAlignment = Enum.TextXAlignment.Left, Parent = card })
+			UI.label({ Text = "Lv " .. bot.lv .. "  " .. Bots.TITLES[bot.t] .. (bot.job and ("  -  " .. ((bot.job.kind == "farm") and "Farming" or "Exploring")) or ""),
+				Position = UDim2.new(0.1, 0, 0.52, 0), Size = UDim2.new(0.88, 0, 0.42, 0), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = C.muted, Parent = card })
+		end
+		if #B.list < Bots.MAX then
+			local cost = (#B.list >= B.slots) and Bots.SLOT_COST[B.slots + 1] or 0
+			local y = 0.015 + #B.list * (cardH + 0.012)
+			UI.button({ Text = (cost > 0) and ("+ New CPU (" .. UI.formatShort(cost) .. " food)") or "+ New CPU", Name = "BotNew",
+				Position = UDim2.new(0.04, 0, y, 0), Size = UDim2.new(0.92, 0, cardH * 0.8, 0), BackgroundColor3 = C.mint, Parent = left }, newBotPopup)
+		end
+
+		local right = UI.panel({ Position = UDim2.new(0.3, 0, 0.12, 0), Size = UDim2.new(0.68, 0, 0.8, 0), Parent = root })
+		local bot = B.list[farm.sel]
+		if not bot then
+			UI.label({ Text = "Train your own computer players!", Position = UDim2.new(0.05, 0, 0.06, 0), Size = UDim2.new(0.9, 0, 0.1, 0), Parent = right })
+			local lines = {
+				"Make a CPU, give it a team of your cats and a personality (7 traits you can tune).",
+				"It learns from every match: winning ideas stick, losing ones fade. Spar with it and it copies your habits.",
+				"Send it to farm a stage it has cleared or explore a chapter - collect Cat Food and XP while you're away.",
+				"Enter it in Bot Cups against rival CPUs for prizes, titles and bragging rights.",
+			}
+			for k, l in ipairs(lines) do
+				UI.label({ Text = l, Position = UDim2.new(0.06, 0, 0.2 + (k - 1) * 0.12, 0), Size = UDim2.new(0.88, 0, 0.1, 0), TextWrapped = true,
+					TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = C.muted, Parent = right })
+			end
+			UI.button({ Text = "Create your first CPU", Name = "BotFirst", Position = UDim2.new(0.25, 0, 0.75, 0), Size = UDim2.new(0.5, 0, 0.13, 0), Parent = right }, newBotPopup)
+			return
+		end
+		-- name, title, level, XP
+		make("Frame", { Position = UDim2.new(0.02, 0, 0.03, 0), Size = UDim2.new(0.015, 0, 0.1, 0), BackgroundColor3 = col(bot.c), BorderSizePixel = 0, Parent = right }, { UI.corner(0.4) })
+		UI.label({ Text = bot.n, Name = "BotName", Position = UDim2.new(0.045, 0, 0.025, 0), Size = UDim2.new(0.45, 0, 0.1, 0), TextXAlignment = Enum.TextXAlignment.Left, Parent = right })
+		UI.label({ Text = Bots.TITLES[bot.t] .. "  -  Lv " .. bot.lv, Name = "BotLevel", Position = UDim2.new(0.5, 0, 0.03, 0), Size = UDim2.new(0.48, 0, 0.08, 0),
+			TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = C.accentDark, Parent = right })
+		local need = Bots.xpNeed(bot.lv)
+		bar(right, 0.045, 0.14, 0.6, 0.035, (bot.lv >= Bots.MAX_LEVEL) and 1 or bot.xp / need, C.blue)
+		UI.label({ Text = (bot.lv >= Bots.MAX_LEVEL) and "MAX LEVEL" or ("XP " .. bot.xp .. " / " .. need), Position = UDim2.new(0.67, 0, 0.13, 0), Size = UDim2.new(0.31, 0, 0.055, 0),
+			TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = C.muted, Parent = right })
+		local cupsWon = 0
+		for _, place in pairs(bot.cups) do if place == 1 then cupsWon = cupsWon + 1 end end
+		UI.label({ Text = string.format("Record %d-%d-%d   Recent %s   Cups won %d   Learning %s   \"%s\"", bot.w, bot.l, bot.d,
+			(bot.hist ~= "") and bot.hist:sub(-10) or "-", cupsWon, Bots.LEARN_NAMES[bot.lr], Bots.PHRASES[bot.ph]),
+			Position = UDim2.new(0.045, 0, 0.2, 0), Size = UDim2.new(0.93, 0, 0.055, 0), TextXAlignment = Enum.TextXAlignment.Left, Parent = right })
+		-- traits: what it has learned (bar) and what you set (in brackets)
+		for k, t in ipairs(Bots.TRAITS) do
+			local y = 0.28 + (k - 1) * 0.062
+			local v = bot.g[t.key]
+			local l = UI.label({ Text = t.name, Position = UDim2.new(0.045, 0, y, 0), Size = UDim2.new(0.17, 0, 0.05, 0), TextXAlignment = Enum.TextXAlignment.Left, Parent = right })
+			tip(l, t.desc)
+			bar(right, 0.22, y + 0.01, 0.42, 0.03, v / 100, bot.lock[t.key] and C.grey or C.green)
+			UI.label({ Text = math.floor(v + 0.5) .. ((math.abs(v - bot.set[t.key]) >= 1) and (" (set " .. bot.set[t.key] .. ")") or "") .. (bot.lock[t.key] and "  locked" or ""),
+				Position = UDim2.new(0.66, 0, y, 0), Size = UDim2.new(0.32, 0, 0.05, 0), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = C.muted, Parent = right })
+		end
+		UI.label({ Text = jobText(bot, now), Name = "BotJob", Position = UDim2.new(0.045, 0, 0.72, 0), Size = UDim2.new(0.93, 0, 0.055, 0),
+			TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(40, 120, 60), Parent = right })
+		local acts = {
+			{ "Train", "BotTrain", function() showBotTrain(farm.sel) end, "Matches against rival CPUs: XP, and it learns from each one" },
+			{ "Stages & Jobs", "BotStages", function() showBotStages(farm.sel) end, "Let it play story stages, farm one for idle rewards or explore a chapter" },
+			{ "Spar", "BotSpar", function() startSpar(farm.sel) end, "Fight it yourself in Cat vs Cat - it copies how you play" },
+			{ "Customize", "BotEdit", function() showBotEdit(farm.sel) end, "Name, colour, title, team, traits, locks and learning" },
+			{ "Brain", "BotBrain", function() brainPopup(bot) end, "Exactly what its traits and level make it do" },
+		}
+		for k, a in ipairs(acts) do
+			local b = UI.button({ Text = a[1], Name = a[2], Position = UDim2.new(0.03 + (k - 1) * 0.19, 0, 0.82, 0), Size = UDim2.new(0.18, 0, 0.13, 0),
+				BackgroundColor3 = (k == 1) and C.accent or C.sky, Parent = right }, a[3])
+			tip(b, a[4])
+		end
+	end
+
+	------------------------------------------------------------ training
+	local function trainLine(r, name)
+		return string.format("%s %s vs %s (Lv %d)%s", r.won and "WIN " or "LOSS", name, r.rival, r.rivalLv, (r.up or 0) > 0 and "  LEVEL UP!" or "")
+	end
+	local function watchTrain(i)
+		local B, p = myBots()
+		local bot = B.list[i]
+		if not bot then return showCpuFarm() end
+		local diff = farm.diff
+		local spec, rival = Bots.trainSpec(p, i, diff)
+		local nb = rival.n .. " (Lv " .. rival.lv .. ")"
+		watchDuel(spec, bot.n .. " vs " .. nb, { a = bot.n, b = nb }, function(w, ctx)
+			local ok, res = serverCall("botTrain", i, 1, diff)
+			local r = ok and type(res) == "table" and res.results and res.results[1]
+			if r then
+				table.insert(farm.log, 1, trainLine(r, bot.n))
+				textLine(ctx.box, (r.won and (bot.n .. " wins!") or (rival.n .. " wins!")), 0.06, 0.2, 0.88, 0.12, r.won and GOLD or Color3.fromRGB(255, 200, 180))
+				textLine(ctx.box, string.format("Traits moved %.1f   %s", r.moved or 0, (r.up or 0) > 0 and "Level up!" or ""), 0.06, 0.33, 0.88, 0.08, MINT)
+				lvUp(r.up, bot.n)
+			else
+				textLine(ctx.box, (res == "busy") and (bot.n .. " was still resting - this one didn't count") or "Training didn't count", 0.06, 0.25, 0.88, 0.1)
+			end
+			ctx.button("Watch Another", 0.1, 0.53, 0.8, 0.18, function() watchTrain(i) end)
+			ctx.button("Back", 0.1, 0.75, 0.8, 0.18, function() showBotTrain(i) end)
+		end, function() showBotTrain(i) end)
+	end
+
+	showBotTrain = function(i)
+		setScreen()
+		local B = myBots()
+		local bot = B.list[i]
+		if not bot then return showCpuFarm() end
+		gradient(Color3.fromRGB(170, 230, 200), Color3.fromRGB(40, 90, 80))
+		header("TRAIN: " .. bot.n .. " (Lv " .. bot.lv .. ")", function() showCpuFarm(i) end)
+		local panel = UI.panel({ Position = UDim2.new(0.04, 0, 0.13, 0), Size = UDim2.new(0.92, 0, 0.8, 0), Parent = root })
+		UI.label({ Text = "Rival CPUs with their own decks. Every match it tries slightly different traits: a win keeps the idea, a loss moves away from it.",
+			Position = UDim2.new(0.03, 0, 0.03, 0), Size = UDim2.new(0.94, 0, 0.1, 0), TextWrapped = true, TextColor3 = C.muted, Parent = panel })
+		UI.label({ Text = "Rivals:", Position = UDim2.new(0.03, 0, 0.16, 0), Size = UDim2.new(0.12, 0, 0.09, 0), Parent = panel })
+		for d, D in ipairs(Bots.DIFFS) do
+			UI.button({ Text = D.name .. string.format(" (x%.1f XP)", D.xp), Name = "Diff_" .. d, Position = UDim2.new(0.16 + (d - 1) * 0.2, 0, 0.16, 0), Size = UDim2.new(0.19, 0, 0.09, 0),
+				BackgroundColor3 = (farm.diff == d) and C.accent or C.panel, Parent = panel }, function() farm.diff = d; showBotTrain(i) end)
+		end
+		UI.button({ Text = "Watch a Match", Name = "BotWatchTrain", Position = UDim2.new(0.03, 0, 0.3, 0), Size = UDim2.new(0.45, 0, 0.12, 0), Parent = panel },
+			function() watchTrain(i) end)
+		UI.button({ Text = "Quick Train x" .. Bots.TRAIN_MAX, Name = "BotQuickTrain", Position = UDim2.new(0.52, 0, 0.3, 0), Size = UDim2.new(0.45, 0, 0.12, 0),
+			BackgroundColor3 = C.sky, Parent = panel }, function()
+				local before = copy(bot.g)
+				local ok, res = serverCall("botTrain", i, Bots.TRAIN_MAX, farm.diff)
+				if ok and type(res) == "table" then
+					local ups = 0
+					for k = #res.results, 1, -1 do
+						local r = res.results[k]
+						table.insert(farm.log, 1, trainLine(r, bot.n))
+						ups = ups + (r.up or 0)
+					end
+					local now = myBots().list[i]
+					local moved = {}
+					for _, t in ipairs(Bots.TRAITS) do
+						local dlt = now.g[t.key] - (before[t.key] or 0)
+						if math.abs(dlt) >= 2 then moved[#moved + 1] = t.name .. string.format(" %+d", math.floor(dlt + 0.5)) end
+					end
+					if #moved > 0 then table.insert(farm.log, 1, "Learned: " .. table.concat(moved, ", ")) end
+					lvUp(ups, bot.n)
+				else
+					local wait = math.max(1, (tonumber(myBots().trainNext) or 0) - os.time())
+					toast((res == "busy") and (bot.n .. " is resting - try again in " .. wait .. " s") or "Couldn't train now", C.red)
+				end
+				showBotTrain(i)
+			end)
+		local list = UI.scroller({ Position = UDim2.new(0.03, 0, 0.46, 0), Size = UDim2.new(0.94, 0, 0.5, 0), Parent = panel })
+		make("UIListLayout", { Padding = UDim.new(0, 3), SortOrder = Enum.SortOrder.LayoutOrder, Parent = list })
+		local h = rowHeight(list, 7)
+		for k, line in ipairs(farm.log) do
+			if k > 30 then farm.log[k] = nil else
+				UI.label({ Text = line, LayoutOrder = k, Size = UDim2.new(1, -12, 0, h), TextXAlignment = Enum.TextXAlignment.Left,
+					TextColor3 = line:find("^WIN") and Color3.fromRGB(40, 130, 50) or (line:find("^LOSS") and C.red or C.ink), Parent = list })
+			end
+		end
+		if #farm.log == 0 then
+			UI.label({ Text = "No matches yet", LayoutOrder = 1, Size = UDim2.new(1, -12, 0, h), TextColor3 = C.muted, Parent = list })
+		end
+	end
+
+	------------------------------------------------------------ stages & jobs
+	local function watchStage(i, ci, mi, si)
+		local B, p = myBots()
+		local bot = B.list[i]
+		local sim = Bots.stageSim(p, bot, ci, mi, si, Bots.nextSeed(bot, 2))
+		if not sim then return end
+		local st = Chapters[ci].maps[mi].stages[si]
+		watchSim(sim, bot.n .. " - " .. st.name, { a = bot.n }, function(w, ctx)
+			local ok, res = serverCall("botStage", i, ci, mi, si)
+			if ok and type(res) == "table" then
+				textLine(ctx.box, res.won and (bot.n .. " cleared it!") or (bot.n .. " lost" .. (res.timedOut and " (out of time)" or "")), 0.06, 0.2, 0.88, 0.12,
+					res.won and GOLD or Color3.fromRGB(255, 200, 180))
+				textLine(ctx.box, res.bonus and ("First CPU clear: " .. rewardText(res.bonus)) or (res.won and "It can farm this stage now" or "Train it, or give it a stronger team"),
+					0.06, 0.33, 0.88, 0.08, MINT)
+				lvUp(res.up, bot.n)
+			else
+				textLine(ctx.box, (res == "cooldown") and "Too soon after the last run - it didn't count" or "That run didn't count", 0.06, 0.25, 0.88, 0.1)
+			end
+			ctx.button("Watch Again", 0.1, 0.53, 0.8, 0.18, function() watchStage(i, ci, mi, si) end)
+			ctx.button("Back", 0.1, 0.75, 0.8, 0.18, function() showBotStages(i) end)
+		end, function() showBotStages(i) end)
+	end
+
+	showBotStages = function(i)
+		setScreen()
+		local B, p = myBots()
+		local bot = B.list[i]
+		if not bot then return showCpuFarm() end
+		farm.ci = math.max(1, math.min(farm.ci, #Chapters))
+		farm.mi = math.max(1, math.min(farm.mi, #Chapters[farm.ci].maps))
+		local map = Chapters[farm.ci].maps[farm.mi]
+		farm.si = math.max(1, math.min(farm.si, #map.stages))
+		gradient(Color3.fromRGB(255, 236, 190), Color3.fromRGB(255, 214, 150))
+		header("STAGES: " .. bot.n, function() showCpuFarm(i) end)
+		local tabs = make("Frame", { BackgroundTransparency = 1, Position = UDim2.new(0.02, 0, 0.115, 0), Size = UDim2.new(0.96, 0, 0.07, 0), Parent = root })
+		UI.list(tabs, 0.01, true)
+		for ci, ch in ipairs(Chapters) do
+			local ck = Bots.chapterKey(ci)
+			UI.button({ LayoutOrder = ci, Size = UDim2.new((1 - 0.01 * (#Chapters - 1)) / #Chapters, 0, 1, 0),
+				Text = ch.name .. " " .. (bot.prog[ck] or 0) .. "/" .. Bots.chapterSize(ci),
+				BackgroundColor3 = (ci == farm.ci) and C.accent or C.panel, Parent = tabs }, function() farm.ci = ci; farm.mi = 1; farm.si = 1; showBotStages(i) end)
+		end
+		local mapsPanel = UI.panel({ Position = UDim2.new(0.02, 0, 0.2, 0), Size = UDim2.new(0.3, 0, 0.56, 0), Parent = root })
+		local stagesPanel = UI.panel({ Position = UDim2.new(0.34, 0, 0.2, 0), Size = UDim2.new(0.64, 0, 0.56, 0), Parent = root })
+		local maps = UI.scroller({ Position = UDim2.new(0.03, 0, 0.02, 0), Size = UDim2.new(0.94, 0, 0.96, 0), Parent = mapsPanel })
+		local stages = UI.scroller({ Position = UDim2.new(0.02, 0, 0.02, 0), Size = UDim2.new(0.96, 0, 0.96, 0), Parent = stagesPanel })
+		make("UIListLayout", { Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder, Parent = maps })
+		make("UIListLayout", { Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder, Parent = stages })
+		local mh, sh = rowHeight(maps, 9), rowHeight(stages, 7)
+		for mi, m in ipairs(Chapters[farm.ci].maps) do
+			UI.button({ LayoutOrder = mi, Size = UDim2.new(1, -12, 0, mh), Text = m.name, TextXAlignment = Enum.TextXAlignment.Left,
+				BackgroundColor3 = (mi == farm.mi) and C.accent or C.panel, Parent = maps }, function() farm.mi = mi; farm.si = 1; showBotStages(i) end)
+		end
+		if farm.mi > 8 then maps.CanvasPosition = Vector2.new(0, (farm.mi - 8) * (mh + 5)) end
+		for si, st in ipairs(map.stages) do
+			local done = Bots.hasCleared(bot, farm.ci, farm.mi, si)
+			local paid = p.bots.bcl[Progression.stageKey(farm.ci, farm.mi, si) or ""] ~= nil
+			UI.button({ LayoutOrder = si, Name = "BotStage_" .. si, Size = UDim2.new(1, -12, 0, sh), TextXAlignment = Enum.TextXAlignment.Left,
+				Text = si .. ". " .. st.name .. (done and "   - cleared" or "") .. ((not paid) and "   (first CPU clear pays)" or ""),
+				BackgroundColor3 = (si == farm.si) and C.accent or (done and Color3.fromRGB(200, 240, 200) or C.panel), Parent = stages },
+				function() farm.si = si; showBotStages(i) end)
+		end
+		if farm.si > 6 then stages.CanvasPosition = Vector2.new(0, (farm.si - 6) * (sh + 5)) end
+		local st = map.stages[farm.si]
+		local cleared = Bots.hasCleared(bot, farm.ci, farm.mi, farm.si)
+		local k = Progression.stageKey(farm.ci, farm.mi, farm.si)
+		local rate = Bots.farmRate(bot, k)
+		UI.label({ Text = st.name .. (cleared and string.format("  -  farming pays %d food + %s XP an hour (up to %d h)", rate.food, UI.formatShort(rate.xp), Bots.FARM_HOURS)
+			or "  -  clear it once to farm it"), Name = "BotStageInfo",
+			Position = UDim2.new(0.02, 0, 0.775, 0), Size = UDim2.new(0.96, 0, 0.05, 0), TextColor3 = C.ink, Parent = root })
+		local ci, mi, si = farm.ci, farm.mi, farm.si
+		local acts = {
+			{ "Watch Run", "BotWatchStage", function() watchStage(i, ci, mi, si) end, "Watch it play this stage (counts as a real run)" },
+			{ "Quick Run", "BotQuickStage", function()
+				local ok, res = serverCall("botStage", i, ci, mi, si)
+				if ok and type(res) == "table" then
+					toast(res.won and (bot.n .. " cleared " .. st.name .. "!" .. (res.bonus and ("  " .. rewardText(res.bonus)) or "")) or (bot.n .. " lost on " .. st.name),
+						res.won and C.green or C.red, 3.5)
+					lvUp(res.up, bot.n)
+				else
+					toast((res == "cooldown") and ("Wait " .. Bots.STAGE_COOLDOWN .. " s between runs") or "Couldn't run now", C.red)
+				end
+				showBotStages(i)
+			end, "Simulate one run right away" },
+			{ "Farm Here", "BotFarm", function()
+				if not cleared then toast("It has to clear this stage first", C.red); return end
+				local ok = serverCall("botJob", i, "farm", k)
+				toast(ok and (bot.n .. " is farming " .. st.name) or "Couldn't start the job", ok and C.green or C.red)
+				showBotStages(i)
+			end, "Idle job: earns Cat Food and XP every hour from a stage it has cleared" },
+			{ "Explore Chapter", "BotExplore", function()
+				local ok = serverCall("botJob", i, "explore", ci)
+				toast(ok and (bot.n .. " is exploring " .. Chapters[ci].name) or "Couldn't start the job", ok and C.green or C.red)
+				showBotStages(i)
+			end, "Idle job: every 2 hours it tries the next stage of this chapter; first CPU clears pay that stage's reward" },
+			{ "Stop Job", "BotStopJob", function()
+				serverCall("botJob", i, "none")
+				showBotStages(i)
+			end, "Collect what it earned and let it rest" },
+		}
+		for n, a in ipairs(acts) do
+			local b = UI.button({ Text = a[1], Name = a[2], Position = UDim2.new(0.02 + (n - 1) * 0.195, 0, 0.84, 0), Size = UDim2.new(0.18, 0, 0.08, 0),
+				BackgroundColor3 = (n == 3 and not cleared) and Color3.fromRGB(215, 215, 215) or ((n <= 2) and C.accent or C.sky), Parent = root }, a[3])
+			tip(b, a[4])
+		end
+		UI.label({ Text = jobText(bot, os.time()), Position = UDim2.new(0.02, 0, 0.935, 0), Size = UDim2.new(0.96, 0, 0.045, 0), TextColor3 = C.muted, Parent = root })
+	end
+
+	------------------------------------------------------------ customize
+	showBotEdit = function(i, e)
+		setScreen()
+		local B, p = myBots()
+		local bot = B.list[i]
+		if not bot then return showCpuFarm() end
+		e = e or { n = bot.n, c = bot.c, ph = bot.ph, t = bot.t, lr = bot.lr, ex = bot.ex, im = bot.im, set = copy(bot.set), lock = copy(bot.lock), changed = {} }
+		local function redraw() showBotEdit(i, e) end
+		local function mark(k) e.changed[k] = true end
+		local function save()
+			local out = { n = e.n, c = e.c, ph = e.ph, t = e.t, lr = e.lr, ex = e.ex, im = e.im, lock = {} }
+			for _, t in ipairs(Bots.TRAIT_KEYS) do out.lock[t] = e.lock[t] == true end
+			if e.preset then out.preset = e.preset end
+			if e.changed.set then out.set = e.set end
+			return serverCall("botEdit", i, out)
+		end
+		gradient(Color3.fromRGB(200, 210, 255), Color3.fromRGB(80, 90, 150))
+		header("CUSTOMIZE", function() showCpuFarm(i) end)
+		local panel = UI.panel({ Position = UDim2.new(0.02, 0, 0.12, 0), Size = UDim2.new(0.96, 0, 0.86, 0), Parent = root })
+		-- name + colour
+		local nameBox = make("TextBox", { Text = e.n, Name = "BotNameBox", PlaceholderText = "Name (16 letters)", ClearTextOnFocus = false,
+			Position = UDim2.new(0.02, 0, 0.02, 0), Size = UDim2.new(0.2, 0, 0.075, 0), Font = UI.Font, TextScaled = true,
+			BackgroundColor3 = Color3.fromRGB(245, 245, 245), TextColor3 = C.ink, BorderSizePixel = 0, Parent = panel }, { UI.corner(0.2) })
+		nameBox:GetPropertyChangedSignal("Text"):Connect(function() e.n = nameBox.Text:sub(1, 16) end)
+		UI.button({ Text = "Random", Position = UDim2.new(0.225, 0, 0.02, 0), Size = UDim2.new(0.075, 0, 0.075, 0), BackgroundColor3 = C.panel, Parent = panel },
+			function() e.n = Bots.randomName(Rng.fresh()); redraw() end)
+		for c = 1, #Bots.COLORS do
+			local sw = UI.button({ Text = (c == e.c) and "o" or "", Name = "Color_" .. c, Position = UDim2.new(0.31 + (c - 1) * 0.055, 0, 0.02, 0), Size = UDim2.new(0.046, 0, 0.075, 0),
+				BackgroundColor3 = col(c), Parent = panel }, function() e.c = c; redraw() end)
+			tip(sw, "Colour")
+		end
+		-- starting personalities
+		UI.label({ Text = "Presets", Position = UDim2.new(0.02, 0, 0.115, 0), Size = UDim2.new(0.1, 0, 0.065, 0), TextXAlignment = Enum.TextXAlignment.Left, Parent = panel })
+		for k, pr in ipairs(Bots.PRESETS) do
+			local b = UI.button({ Text = pr.name, Name = "EditPreset_" .. pr.key, Position = UDim2.new(0.12 + (k - 1) * 0.145, 0, 0.11, 0), Size = UDim2.new(0.135, 0, 0.075, 0),
+				BackgroundColor3 = (e.preset == pr.key) and C.accent or C.sky, Parent = panel }, function()
+					e.preset = pr.key
+					for _, t in ipairs(Bots.TRAIT_KEYS) do e.set[t] = pr.g[t] end
+					mark("set"); redraw()
+				end)
+			tip(b, (CatAI.STYLES[pr.key] and CatAI.STYLES[pr.key].desc) or pr.name)
+		end
+		-- traits: - / + by 10, lock
+		for k, t in ipairs(Bots.TRAITS) do
+			local y = 0.21 + (k - 1) * 0.072
+			local l = UI.label({ Text = t.name, Position = UDim2.new(0.02, 0, y, 0), Size = UDim2.new(0.13, 0, 0.06, 0), TextXAlignment = Enum.TextXAlignment.Left, Parent = panel })
+			tip(l, t.desc)
+			UI.label({ Text = t.low, Position = UDim2.new(0.15, 0, y, 0), Size = UDim2.new(0.15, 0, 0.06, 0), TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = C.muted, Parent = panel })
+			UI.button({ Text = "-", Name = "TraitDown_" .. t.key, Position = UDim2.new(0.305, 0, y, 0), Size = UDim2.new(0.048, 0, 0.06, 0), BackgroundColor3 = C.panel, Parent = panel },
+				function() e.set[t.key] = math.max(0, math.floor(e.set[t.key] / 10 + 0.5) * 10 - 10); mark("set"); redraw() end)
+			bar(panel, 0.36, y + 0.012, 0.22, 0.036, e.set[t.key] / 100, e.lock[t.key] and C.grey or C.green)
+			UI.button({ Text = "+", Name = "TraitUp_" .. t.key, Position = UDim2.new(0.587, 0, y, 0), Size = UDim2.new(0.048, 0, 0.06, 0), BackgroundColor3 = C.panel, Parent = panel },
+				function() e.set[t.key] = math.min(100, math.floor(e.set[t.key] / 10 + 0.5) * 10 + 10); mark("set"); redraw() end)
+			UI.label({ Text = t.high, Position = UDim2.new(0.64, 0, y, 0), Size = UDim2.new(0.15, 0, 0.06, 0), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = C.muted, Parent = panel })
+			UI.label({ Text = tostring(math.floor(e.set[t.key] + 0.5)), Position = UDim2.new(0.79, 0, y, 0), Size = UDim2.new(0.05, 0, 0.06, 0), Parent = panel })
+			local lk = UI.button({ Text = e.lock[t.key] and "Locked" or "Lock", Name = "TraitLock_" .. t.key, Position = UDim2.new(0.85, 0, y, 0), Size = UDim2.new(0.12, 0, 0.06, 0),
+				BackgroundColor3 = e.lock[t.key] and C.grey or C.panel, Parent = panel }, function() e.lock[t.key] = not e.lock[t.key] or nil; redraw() end)
+			tip(lk, "A locked trait never changes when it learns")
+		end
+		-- learning + cosmetics
+		local y2 = 0.72
+		local opts = {
+			{ "Learning: " .. Bots.LEARN_NAMES[e.lr], "EditLearn", function() e.lr = (e.lr + 1) % 4; redraw() end, "How fast it learns from matches (Off keeps its traits as they are)" },
+			{ "Experiments: " .. Bots.EXPLORE_NAMES[e.ex], "EditExplore", function() e.ex = e.ex % 3 + 1; redraw() end, "How different the ideas it tries each match are" },
+			{ "Copies you: " .. (e.im and "On" or "Off"), "EditImitate", function() e.im = not e.im; redraw() end, "Spar: learns your habits when you fight it" },
+			{ "Title: " .. Bots.TITLES[e.t], "EditTitle", function()
+				local list = B.titles
+				local at = 1
+				for k2, v in ipairs(list) do if v == e.t then at = k2 end end
+				e.t = list[at % #list + 1] or 1
+				redraw()
+			end, "Win Bot Cups to unlock more titles (" .. #B.titles .. "/" .. #Bots.TITLES .. ")" },
+			{ "Says: " .. Bots.PHRASES[e.ph], "EditPhrase", function() e.ph = e.ph % #Bots.PHRASES + 1; redraw() end, "Its catchphrase" },
+		}
+		for k, o in ipairs(opts) do
+			local b = UI.button({ Text = o[1], Name = o[2], Position = UDim2.new(0.02 + (k - 1) * 0.193, 0, y2, 0), Size = UDim2.new(0.185, 0, 0.08, 0),
+				BackgroundColor3 = C.panel, Parent = panel }, o[3])
+			tip(b, o[4])
+		end
+		local y3 = 0.84
+		local teamN = #bot.team
+		local acts = {
+			{ "Save", "BotSave", C.accent, function()
+				if save() then toast("Saved " .. myBots().list[i].n, C.green) else toast("Couldn't save", C.red) end
+				showCpuFarm(i)
+			end, "Keep these settings (setting a trait also resets what it learned for that trait)" },
+			{ "Team (" .. ((teamN > 0) and teamN or "active") .. ")", "BotTeam", C.sky, function()
+				save()
+				local st = Progression.upgradeState(profile())
+				st.lineup, st.selectedSlot = {}, 1
+				for k, t in ipairs(myBots().list[i].team) do st.lineup[k] = { t[1], t[2] } end
+				st.onUpgrade = function(kind, id) serverCall(kind, id) end
+				showLineup(function()
+					local slots = {}
+					for k = 1, 10 do local t = st.lineup[k]; if t then slots[#slots + 1] = { t[1], t[2] } end end
+					serverCall("botEdit", i, { team = slots })
+					showBotEdit(i)
+				end, st, Progression.ownedSet(profile()))
+			end, "Pick up to 10 of your cats for it (empty = it uses your active team)" },
+			{ "Forget Learning", "BotReset", C.panel, function()
+				confirmSpend("Reset " .. bot.n .. "'s traits to the values you set?", "Reset", function()
+					save(); serverCall("botEdit", i, { reset = true }); toast("Back to your settings", C.green); showBotEdit(i)
+				end)
+			end, "Throw away what it learned (its traits go back to the values set here)" },
+			{ "Delete", "BotDelete", C.rose, function()
+				UI.confirm(root, "Delete " .. bot.n .. " for good?", "Delete", function()
+					serverCall("botDelete", i); showCpuFarm(1)
+				end)
+			end, "Remove this CPU (its slot stays yours)" },
+		}
+		for k, a in ipairs(acts) do
+			local b = UI.button({ Text = a[1], Name = a[2], Position = UDim2.new(0.02 + (k - 1) * 0.243, 0, y3, 0), Size = UDim2.new(0.23, 0, 0.1, 0),
+				BackgroundColor3 = a[3], Parent = panel }, a[4])
+			tip(b, a[5])
+		end
+	end
+
+	------------------------------------------------------------ spar: you vs your CPU (it copies your habits)
+	startSpar = function(i)
+		local B, p = myBots()
+		local bot = B.list[i]
+		if not bot then return showCpuFarm() end
+		local mine = teamLineup()
+		if #mine == 0 then toast("Your active team is empty", C.red); return end
+		local seed = Rng.seed()
+		local spec = Bots.duelSpec(seed, "classic", { lineup = mine, lv = 25, g = bot.g }, { lineup = Bots.lineup(p, bot), lv = bot.lv, g = bot.g })
+		local battle = Versus.newBattle(Battle, Config, Data, seed, spec.a.lineup, spec.b.lineup, spec.rules, spec.baseHp)
+		local ai = CatAI.new(battle, "enemy", { level = spec.b.level, tweak = spec.b.tweak, rng = Rng.new(Rng.derive(seed, 12)) })
+		local ctl, habits = Bots.recorder(battle, "cat", battle:view("cat"))
+		startBattle(nil, nil, nil, { battle = battle, stage = battle.stage, side = "cat", ai = ai, controller = ctl, noItems = true,
+			title = "Spar vs " .. bot.n .. " (Lv " .. bot.lv .. ")", quit = function() showCpuFarm(i) end,
+			onReady = function() toast(bot.n .. ": \"" .. Bots.PHRASES[bot.ph] .. "\"", col(bot.c), 3) end,
+			onResult = function(ctx)
+				local hb = habits()
+				local ok, res = serverCall("botSpar", i, ctx.result, hb)
+				textLine(ctx.box, (ctx.result == "draw") and "Draw!" or (ctx.win and "You win!" or (bot.n .. " wins!")), 0.06, 0.2, 0.88, 0.12, GOLD)
+				if ok and type(res) == "table" then
+					local parts = {}
+					for _, t in ipairs(Bots.TRAITS) do
+						local d = res.changes and res.changes[t.key]
+						if d and math.abs(d) >= 1 then parts[#parts + 1] = t.name .. string.format(" %+d", math.floor(d + 0.5)) end
+					end
+					textLine(ctx.box, (#parts > 0) and ("It copied you: " .. table.concat(parts, ", ")) or "It watched you play", 0.06, 0.33, 0.88, 0.08, MINT)
+					lvUp(res.up, bot.n)
+				else
+					textLine(ctx.box, (res == "cooldown") and "(spar lessons pause for a few seconds)" or "", 0.06, 0.33, 0.88, 0.08)
+				end
+				ctx.button("Play Again", 0.1, 0.53, 0.8, 0.18, function() startSpar(i) end)
+				ctx.button("Back", 0.1, 0.75, 0.8, 0.18, function() showCpuFarm(i) end)
+			end })
+	end
+
+	------------------------------------------------------------ Bot Cups
+	local cupUI = { sel = 1, bot = 1 }
+
+	showBotCups = function()
+		setScreen()
+		local B = myBots()
+		gradient(Color3.fromRGB(255, 220, 150), Color3.fromRGB(150, 90, 40))
+		header("BOT CUPS", showTitle)
+		if #B.list == 0 then
+			UI.label({ Text = "You need a CPU first - make one on the CPU Farm.", Position = UDim2.new(0.1, 0, 0.35, 0), Size = UDim2.new(0.8, 0, 0.1, 0), Parent = root })
+			UI.button({ Text = "CPU Farm", Position = UDim2.new(0.35, 0, 0.5, 0), Size = UDim2.new(0.3, 0, 0.12, 0), Parent = root }, function() showCpuFarm() end)
+			return
+		end
+		cupUI.bot = math.max(1, math.min(cupUI.bot, #B.list))
+		local bot = B.list[cupUI.bot]
+		local pick = UI.button({ Text = "CPU: " .. bot.n .. " (Lv " .. bot.lv .. ")", Name = "CupBot", Position = UDim2.new(0.53, 0, 0.025, 0), Size = UDim2.new(0.19, 0, 0.07, 0),
+			BackgroundColor3 = col(bot.c), Parent = root }, function() cupUI.bot = cupUI.bot % #B.list + 1; showBotCups() end)
+		tip(pick, "Tap to pick which CPU enters")
+		if B.cup and not B.cup.place then
+			UI.button({ Text = "Continue Cup", Name = "CupContinue", Position = UDim2.new(0.73, 0, 0.025, 0), Size = UDim2.new(0.12, 0, 0.07, 0),
+				BackgroundColor3 = C.mint, Parent = root }, function() showCup() end)
+		end
+		local list = UI.scroller({ Position = UDim2.new(0.02, 0, 0.12, 0), Size = UDim2.new(0.55, 0, 0.84, 0), Parent = root })
+		make("UIListLayout", { Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder, Parent = list })
+		local h = rowHeight(list, 8)
+		local day = math.floor(os.time() / 86400)
+		for k, cup in ipairs(Bots.CUPS) do
+			local open = bot.lv >= cup.lv
+			local best = bot.cups[cup.id]
+			local row = UI.button({ Text = "", Name = "Cup_" .. cup.id, LayoutOrder = k, Size = UDim2.new(1, -12, 0, h),
+				BackgroundColor3 = (k == cupUI.sel) and C.accent or (open and C.panel or Color3.fromRGB(200, 195, 190)), Parent = list }, function() cupUI.sel = k; showBotCups() end)
+			UI.label({ Text = cup.name .. (open and "" or ("  (Lv " .. cup.lv .. ")")), Position = UDim2.new(0.03, 0, 0.04, 0), Size = UDim2.new(0.6, 0, 0.5, 0),
+				TextXAlignment = Enum.TextXAlignment.Left, Parent = row })
+			UI.label({ Text = modeName(cup.mode) .. "  -  " .. cup.size .. " CPUs" .. ((B.cupDay[cup.id] == day) and "  -  played today" or ""),
+				Position = UDim2.new(0.03, 0, 0.54, 0), Size = UDim2.new(0.6, 0, 0.42, 0), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = C.muted, Parent = row })
+			UI.label({ Text = best and ("Best: " .. placeName(best)) or "", Position = UDim2.new(0.64, 0, 0.04, 0), Size = UDim2.new(0.34, 0, 0.5, 0),
+				TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = (best == 1) and C.accentDark or C.muted, Parent = row })
+			UI.label({ Text = ((B.cupWins[cup.id] or 0) > 0) and ("Won x" .. B.cupWins[cup.id]) or "", Position = UDim2.new(0.64, 0, 0.54, 0), Size = UDim2.new(0.34, 0, 0.42, 0),
+				TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = C.muted, Parent = row })
+		end
+		-- the picked cup
+		local cup = Bots.CUPS[cupUI.sel] or Bots.CUPS[1]
+		local panel = UI.panel({ Position = UDim2.new(0.59, 0, 0.12, 0), Size = UDim2.new(0.39, 0, 0.84, 0), Parent = root })
+		UI.label({ Text = cup.name, Position = UDim2.new(0.05, 0, 0.03, 0), Size = UDim2.new(0.9, 0, 0.09, 0), Parent = panel })
+		local m = VersusModes.BY_KEY[cup.mode]
+		local first = (B.cupWins[cup.id] or 0) == 0
+		local lines = {
+			"Rules: " .. modeName(cup.mode),
+			(m and m.desc) or "",
+			string.format("%d CPUs, knockout. Rivals Lv %d-%d.", cup.size, cup.rivals[1], cup.rivals[2]),
+			"Champion: " .. rewardText(cup.prize),
+			first and ("First win bonus: " .. rewardText(cup.first)) or "First win bonus: claimed",
+			"Title for winning: " .. Bots.TITLES[cup.title] .. (Bots.titleUnlocked(B, cup.title) and " (unlocked)" or ""),
+			"Lower places pay less; replays the same day pay a quarter.",
+		}
+		for k, l in ipairs(lines) do
+			UI.label({ Text = l, Position = UDim2.new(0.05, 0, 0.14 + (k - 1) * 0.095, 0), Size = UDim2.new(0.9, 0, (k == 2) and 0.09 or 0.07, 0), TextWrapped = true,
+				TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = (k == 1) and C.ink or C.muted, Parent = panel })
+		end
+		local open = bot.lv >= cup.lv
+		UI.button({ Text = open and "Enter" or ("Needs CPU Lv " .. cup.lv), Name = "CupEnter", Position = UDim2.new(0.1, 0, 0.83, 0), Size = UDim2.new(0.8, 0, 0.13, 0),
+			BackgroundColor3 = open and C.accent or Color3.fromRGB(215, 215, 215), Parent = panel }, function()
+				if not open then toast(bot.n .. " needs Lv " .. cup.lv .. " - train it on the CPU Farm", C.red); return end
+				local function go()
+					local ok = serverCall("cupEnter", cup.id, cupUI.bot)
+					if ok then showCup() else toast("Couldn't enter now", C.red) end
+				end
+				if B.cup and not B.cup.place then
+					UI.confirm(root, "Leave your cup in progress and enter " .. cup.name .. "?", "Enter", go)
+				else
+					go()
+				end
+			end)
+	end
+
+	-- the bracket
+	local function cupResultText(res)
+		if type(res) ~= "table" then return "" end
+		local mine = res.mine
+		local t = res.roundName .. ": " .. (mine and ((mine.won and "won vs " or "lost to ") .. mine.rival) or "played")
+		if res.place then t = t .. "  -  finished: " .. placeName(res.place) end
+		return t
+	end
+
+	showCup = function(lastText)
+		setScreen()
+		local B, p = myBots()
+		local c = B.cup
+		if not c then return showBotCups() end
+		local cup = Bots.CUP_BY_ID[c.id]
+		local bot = B.list[c.b]
+		gradient(Color3.fromRGB(255, 220, 150), Color3.fromRGB(150, 90, 40))
+		header(cup.name .. " - " .. modeName(cup.mode), showBotCups)
+		local players, order = Bots.cupPlayers(p, c)
+		local rounds = Bots.cupRounds(cup)
+		local colW = 0.94 / (rounds + 1)
+		local area = UI.panel({ Position = UDim2.new(0.02, 0, 0.12, 0), Size = UDim2.new(0.96, 0, 0.66, 0), Parent = root })
+		for r = 1, rounds + 1 do
+			local x = 0.01 + (r - 1) * (colW + 0.004)
+			UI.label({ Text = (r <= rounds) and Bots.cupRoundName(cup, r) or "Champion", Position = UDim2.new(x, 0, 0.01, 0), Size = UDim2.new(colW, 0, 0.06, 0),
+				TextColor3 = C.muted, Parent = area })
+			local pairs_ = (r <= rounds) and Bots.cupRound(c, order, r) or nil
+			if r == rounds + 1 then
+				local fin = Bots.cupRound(c, order, rounds)
+				local res = c.res[rounds]
+				if fin and res and res[1] then
+					local wIdx = (res[1] == "a") and fin[1].a or fin[1].b
+					local pl = players[wIdx]
+					UI.label({ Text = pl.n, Position = UDim2.new(x, 0, 0.45, 0), Size = UDim2.new(colW, 0, 0.09, 0), BackgroundTransparency = 0,
+						BackgroundColor3 = pl.you and C.accent or GOLD, Parent = area })
+				end
+			elseif pairs_ then
+				local n = #pairs_
+				local slotH = 0.9 / n
+				for s, pr in ipairs(pairs_) do
+					local res = c.res[r] and c.res[r][s]
+					local y = 0.08 + (s - 1) * slotH + slotH * 0.5 - 0.06
+					for k2, idx in ipairs({ pr.a, pr.b }) do
+						local pl = players[idx]
+						local won = res and ((res == "a") == (k2 == 1))
+						local lost = res and not won
+						local color = pl.you and C.accent or (won and Color3.fromRGB(200, 240, 200) or (lost and Color3.fromRGB(215, 210, 205) or Color3.fromRGB(245, 245, 245)))
+						UI.label({ Text = pl.n .. " " .. pl.lv, Position = UDim2.new(x, 0, y + (k2 - 1) * 0.06, 0), Size = UDim2.new(colW, 0, 0.055, 0), BackgroundTransparency = 0,
+							BackgroundColor3 = color, TextColor3 = lost and C.muted or C.ink, Parent = area })
+					end
+				end
+			end
+		end
+		local status
+		if c.place then
+			status = bot.n .. " finished: " .. placeName(c.place) .. ((c.reward and ("   " .. rewardText(c.reward))) or "")
+		else
+			status = bot.n .. " (Lv " .. bot.lv .. ") - next: " .. Bots.cupRoundName(cup, c.round)
+		end
+		UI.label({ Text = lastText or status, Name = "CupStatus", Position = UDim2.new(0.02, 0, 0.79, 0), Size = UDim2.new(0.96, 0, 0.055, 0),
+			TextColor3 = Color3.new(1, 1, 1), TextStrokeTransparency = 0.3, Parent = root })
+		local function after(ok, res)
+			if not ok then toast((res == "busy") and "One moment..." or "Couldn't play the round", C.red); return showCup() end
+			if type(res) == "table" then
+				if res.mine then lvUp(res.mine.up, bot.n) end
+				if res.title then toast("New CPU title: " .. res.title .. "!", GOLD, 4) end
+				if res.place == 1 then toast(bot.n .. " won the " .. cup.name .. "!", GOLD, 4) end
+			end
+			showCup(cupResultText(res))
+		end
+		if not c.place then
+			UI.button({ Text = "Watch My Match", Name = "CupWatch", Position = UDim2.new(0.02, 0, 0.86, 0), Size = UDim2.new(0.3, 0, 0.1, 0), Parent = root }, function()
+				local pairs_ = Bots.cupRound(c, order, c.round)
+				for s, pr in ipairs(pairs_ or {}) do
+					if players[pr.a].you or players[pr.b].you then
+						local spec, swapped = Bots.cupMatchSpec(p, c, players, pr, c.round, s)
+						local rival = players[swapped and pr.a or pr.b]
+						local nb = rival.n .. " (Lv " .. rival.lv .. ")"
+						watchDuel(spec, cup.name .. ": " .. bot.n .. " vs " .. nb, { a = bot.n, b = nb }, function(w, ctx)
+							local ok, res = serverCall("cupPlay")
+							local mine = ok and type(res) == "table" and res.mine
+							textLine(ctx.box, mine and ((mine.won and bot.n or rival.n) .. " wins!") or "Match over", 0.06, 0.2, 0.88, 0.12, GOLD)
+							textLine(ctx.box, ok and cupResultText(res) or "", 0.06, 0.33, 0.88, 0.08, MINT)
+							if ok and type(res) == "table" then
+								if res.title then toast("New CPU title: " .. res.title .. "!", GOLD, 4) end
+								if mine then lvUp(mine.up, bot.n) end
+							end
+							ctx.button("Bracket", 0.1, 0.6, 0.8, 0.2, function() showCup(ok and cupResultText(res) or nil) end)
+						end, function() showCup() end)
+						return
+					end
+				end
+			end)
+			UI.button({ Text = "Play Round", Name = "CupPlay", Position = UDim2.new(0.34, 0, 0.86, 0), Size = UDim2.new(0.3, 0, 0.1, 0), BackgroundColor3 = C.sky, Parent = root },
+				function() after(serverCall("cupPlay")) end)
+			UI.button({ Text = "Leave Cup", Name = "CupQuit", Position = UDim2.new(0.66, 0, 0.86, 0), Size = UDim2.new(0.32, 0, 0.1, 0), BackgroundColor3 = C.rose, Parent = root },
+				function() UI.confirm(root, "Leave the " .. cup.name .. "? (no prize)", "Leave", function() serverCall("cupQuit"); showBotCups() end) end)
+		else
+			UI.button({ Text = "Enter Again", Name = "CupAgain", Position = UDim2.new(0.02, 0, 0.86, 0), Size = UDim2.new(0.47, 0, 0.1, 0), Parent = root }, function()
+				if serverCall("cupEnter", cup.id, c.b) then showCup() else toast("Couldn't enter now", C.red) end
+			end)
+			UI.button({ Text = "All Cups", Name = "CupList", Position = UDim2.new(0.51, 0, 0.86, 0), Size = UDim2.new(0.47, 0, 0.1, 0), BackgroundColor3 = C.sky, Parent = root }, showBotCups)
+		end
+	end
+end)()
 
 ---------------------------------------------------------------- menu keys (v9)
 -- Esc / Backspace: close a question or go back; Enter: the screen's main action (battles have their own keys)

@@ -264,6 +264,13 @@ function env.one(text)
   local yes = M.findAll(gui, function(c) return c.Name == "ConfirmYes" end)
   if #yes > 0 then M.click(yes[1]); M.runTasks(0); env.frames(2) end
 end
+function env.named(n)
+  local b = M.findAll(gui, function(c) return c.Name == n and (c.ClassName == "TextButton" or c.ClassName == "ImageButton") end)
+  assert(#b > 0, "no button named: " .. n)
+  M.click(b[1]); M.runTasks(0); env.frames(2)
+  local yes = M.findAll(gui, function(c) return c.Name == "ConfirmYes" end)
+  if #yes > 0 then M.click(yes[1]); M.runTasks(0); env.frames(2) end
+end
 -- a button whose own text is empty but holds a label with this text (stage rows, cat cards)
 function env.row(text, n)
   local hits = M.findAll(gui, function(c) return c.ClassName == "TextLabel" and c.Text:find(text, 1, true) ~= nil
@@ -355,6 +362,21 @@ SCREENS = [
     ("Private Room", 'one("CAT VS CAT"); one("Private Room")'),
     ("Private Room: waiting", 'one("CAT VS CAT"); one("Private Room"); one("Create Room"); frames(2)'),
     ("Story: defeat tips", 'one("PLAY"); row("Stage 1"); frames(60); finish("lose")'),
+    # v12
+    ("Sandbox Story", 'one("SANDBOX STORY"); frames(2)'),
+    ("Sandbox Story: victory", 'one("SANDBOX STORY"); frames(2); row("Stage 1"); frames(60); finish("win")'),
+    ("CPU Farm: empty", 'one("CPU FARM")'),
+    ("CPU Farm: new CPU", 'one("CPU FARM"); named("BotFirst")'),
+    ("CPU Farm", 'one("CPU FARM"); named("BotFirst"); named("Preset_rusher")'),
+    ("CPU Farm: brain", 'one("CPU FARM"); named("BotFirst"); named("Preset_rusher"); named("BotBrain")'),
+    ("CPU Farm: train", 'one("CPU FARM"); named("BotFirst"); named("Preset_rusher"); named("BotTrain")'),
+    ("CPU Farm: trained", 'one("CPU FARM"); named("BotFirst"); named("Preset_rusher"); named("BotTrain"); named("BotQuickTrain")'),
+    ("CPU Farm: stages", 'one("CPU FARM"); named("BotFirst"); named("Preset_rusher"); named("BotStages"); frames(2)'),
+    ("CPU Farm: customize", 'one("CPU FARM"); named("BotFirst"); named("Preset_rusher"); named("BotEdit")'),
+    ("CPU Farm: spar", 'one("CPU FARM"); named("BotFirst"); named("Preset_rusher"); named("BotSpar"); frames(60)'),
+    ("Bot Cups", 'one("CPU FARM"); named("BotFirst"); named("Preset_rusher"); named("FarmCups")'),
+    ("Bot Cups: bracket", 'one("CPU FARM"); named("BotFirst"); named("Preset_rusher"); named("FarmCups"); named("CupEnter")'),
+    ("Bot Cups: round played", 'one("CPU FARM"); named("BotFirst"); named("Preset_rusher"); named("FarmCups"); named("CupEnter"); named("CupPlay")'),
 ]
 
 

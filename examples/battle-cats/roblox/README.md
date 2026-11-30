@@ -194,6 +194,17 @@ Python needs `pycryptodome pillow numpy lupa zstandard imagequant`.
 - **Everything is saved**: the profile also keeps custom stages (`custom`), the roguelike run (`rogue`), items, bests, Cat Jobs, XP Stage plays and power levels. Story uses the saved active team.
 - **Sandbox** lists every released cat (unreleased placeholders are hidden). The title screen has PLAY plus 15 modes in a grid.
 
+## CPU Farm, Bot Cups and Sandbox Story (v12)
+
+- **Sandbox Story** (title screen): the old pre-v8 story mode is back next to the account Story. Any cat in any form, levelled with session "sandbox XP" (wins pay `stage.xp × XP_REWARD_SCALE`), every chapter and stage open, no Power Ups or items, no account rewards. It reuses Stage Select (`stageSelectScreen(true)`) and the sandbox lineup (`showLineup` with `st = nil`).
+- **CPU Farm** (`Bots.lua`, pure Lua, server-authoritative through `Progression.act` actions `botNew / botEdit / botDelete / botTrain / botStage / botJob / botCollect / botSpar / cupEnter / cupPlay / cupQuit`). Saved in `p.bots`:
+  - A CPU is a CatAI brain with a **level 1–50** (skill: think time, mistakes and sloppiness slide from Kitten to Mythic; cannon at Lv 3, saving at Lv 4, panic defence at Lv 6) and **7 traits 0–100** (Aggression, Defense, Greed, Patience, Range, Trigger, Caution) that map onto CatAI's knobs (`Bots.tweak`: push / hold, shields, Worker Cat target, save and wait, range bias, cannon crowd size, danger distance). `Bots.describe` turns the real numbers into the Brain popup.
+  - **Customisable:** name, 12 colours, catchphrase, titles won in cups, 6 starting presets (the AI styles), every trait (+/-), per-trait locks, learning speed (Off / Slow / Normal / Fast), how far it experiments, Spar imitation on/off, and a team of up to 10 of your own cats (your levels, forms, stars; empty = your active team). Up to 6 CPUs (slots 2–6 cost Cat Food).
+  - **Learning:** a (1+1) evolution strategy. Every match it plays a seeded variant of its traits (`Bots.variant`); a win moves its traits toward the variant, a loss away from it (`Bots.learn`). **Spar** (you vs it in Cat vs Cat) records your habits through a controller wrapper (`Bots.recorder`: shield share, pushing, range, attacker cost, Worker Cat level, cannon crowd) and moves its traits toward them (`Bots.imitate`).
+  - **Training** vs generated rival CPUs (Easy / Even / Hard), **stage runs** (your Power Ups apply), and idle **jobs**: Farm a cleared stage (food + XP per hour from the stage's reward × 20–60% by level, capped at 12 h) or Explore a chapter (a real simulated battle every 2 h, up to 6 banked; each first CPU clear of a stage pays its repeat reward once, `p.bots.bcl`).
+  - Every match is seeded from the CPU's own counter, so the match you **watch** (`watchSim`) is exactly the one the server then simulates. The server yields between 900-frame chunks (`Bots.setYield(task.wait)`); training rests 3 s per match.
+- **Bot Cups:** 12 knockout cups (8 or 16 CPUs) from the Kitten Cup (Lv 1) to the Grand Cat Cup (Lv 50), with Cat vs Cat rules (Classic, Fever Rush, Glass Cannon, Penny Pinchers, Mirror Match, Uber Fest). Rivals are generated CPUs with their own names, levels, traits and decks. A round is played on the server (`cupPlay`); you can watch your own match first. Prizes by place, a first-win bonus (tickets / Catfruit), a title per cup, a quarter prize for same-day replays.
+
 ## Tests
 
 ```bash
@@ -228,6 +239,11 @@ python tests/test_mode_sweep.py             # v10: every mode with the real art 
                                             # v11 adds: the AI level ladder, AI League / Stage Trials replays, roguelike relics and
                                             # lives, Stage Maker codes, Cat Attack Up, XP Stages, XP combos, the meta team, and in
                                             # test_client the AI Arena, Stage Maker and XP Stages screens
+python tests/test_bots.py                   # v12 CPU Farm / Bot Cups: slots, customising (server-checked), training XP and
+                                            # learning (locks, Off), watched match = server match (training, stages, cups),
+                                            # level = skill, stage runs, Farm cap, Explore, Spar habits, a whole cup, prizes,
+                                            # titles, repairs and a JSON round trip; test_client clicks Sandbox Story,
+                                            # CPU Farm and Bot Cups
 ```
 
 ## Layout
@@ -251,6 +267,7 @@ roblox/
     Advisor.lua                       v10 team advice (stage threats, suggested / meta teams, wishlist)
     Rng.lua, CatAI.lua                v11 seeded / fresh random numbers; the one AI brain for every mode
     AIArena.lua, StageMaker.lua       v11 AI vs AI (exhibition, league, stage trials); custom stages + share codes
+    Bots.lua                          v12 CPU Farm (trainable CPUs, learning, jobs) and Bot Cups
     Combos.lua                        v11 Cat Combos (data in Data/Combos.lua)
     SpriteAtlas.lua                   fetch / decode / EditableImage cache, frame selection
     Sprites.lua                       unit visuals (atlas -> uploaded image -> placeholder)
@@ -274,6 +291,7 @@ roblox/
   docs/v9-preview.jpg                 v9 title screen, My Profile, Settings, My Cats & Teams
   docs/v10-preview.jpg                v10 Power Up, Team Tips, Ranked, the new title screen
   docs/v11-preview.jpg                v11 title screen, AI Arena, Stage Maker, XP Stages
+  docs/v12-preview.jpg                v12 title screen, CPU Farm, Bot Cups bracket, Sandbox Story
 ```
 
 ## Simplifications vs. the original

@@ -15,6 +15,8 @@ Profile (saved; every table key is a string so DataStores / remotes keep it inta
   teams = { { name, slots = { {id, form}, ... } } x3 }, team = active team index
   claims["kind"] = os.time(), daily = last day number, raid = { best = { ["key:tier"] = dmg }, done = {...} }
   stats = { pulls, wins, raids }
+  bots = { list, slots, titles, bcl, cup, ... }   v12 CPU Farm / Bot Cups (Bots.lua owns the shape;
+                              setup{ ..., Bots = Bots } wires the bot* / cup* actions into Progression.act)
 
 Tiers beyond the original game
   Stars (Awakening)  duplicates become copies; spend 1/2/3/4/5 copies for 1-5 stars, +8% HP & ATK each
@@ -26,9 +28,21 @@ local Progression = {}
 
 local Data, Config, Gacha, Battle, Rules
 
+local function sibling(name)
+	local ok, m = pcall(function() return require(script.Parent[name]) end)
+	if ok and m then return m end
+	return rawget(_G, name)
+end
+
 function Progression.setup(ctx)
 	Data, Config, Gacha, Battle, Rules = ctx.Data, ctx.Config, ctx.Gacha, ctx.Battle, ctx.Rules
 	Progression._fruitIds = nil
+	-- v12: CPU Farm and Bot Cups (Bots.lua) keep their CPUs in p.bots
+	local B = ctx.Bots or sibling("Bots")
+	if B then
+		Progression.Bots = B
+		B.setup({ Data = Data, Config = Config, Gacha = Gacha, Battle = Battle, Progression = Progression })
+	end
 	return Progression
 end
 
@@ -208,6 +222,7 @@ function Progression.new()
 		pity = { u = 0 }, teams = newTeams(), team = 1, claims = {}, daily = -1,
 		raid = { best = {}, done = {} }, stats = { pulls = 0, wins = 0, raids = 0 },
 		clears = {}, login = { day = -1, streak = 0 }, settings = {}, power = {}, items = {}, bests = {} }
+	if Progression.Bots then p.bots = Progression.Bots.clean(nil) end
 	for k, n in pairs(Progression.START_ITEMS) do p.items[k] = n end
 	for _, id in ipairs(S.cats) do
 		local cat = Data.Cats[id]
@@ -294,6 +309,7 @@ function Progression.migrate(p)
 	end
 	p.custom = Progression.cleanCustom(p.custom)
 	p.rogue = Progression.cleanRogue(p.rogue)
+	if Progression.Bots then p.bots = Progression.Bots.clean(p.bots) end
 	return p
 end
 
@@ -497,6 +513,19 @@ function Progression.teamLineup(p, idx)
 		local c = Progression.entry(p, e[1])
 		if c then
 			local m = math.min(Progression.MAX_BONUS, Progression.catBonus(p, e[1]) * bondMult)
+			out[#out + 1] = { e[1], math.min(e[2] or c.f, c.f), c.lv, math.floor(m * 1000 + 0.5) / 1000 }
+		end
+	end
+	return out
+end
+
+-- v12: a battle lineup from any list of your cats { {id, form}, ... } (CPU Farm teams; no team bonds)
+function Progression.lineupOf(p, list)
+	local out = {}
+	for _, e in ipairs(list or {}) do
+		local c = Progression.entry(p, e[1])
+		if c then
+			local m = math.min(Progression.MAX_BONUS, Progression.catBonus(p, e[1]))
 			out[#out + 1] = { e[1], math.min(e[2] or c.f, c.f), c.lv, math.floor(m * 1000 + 0.5) / 1000 }
 		end
 	end
@@ -1284,6 +1313,8 @@ function Progression.act(p, action, now, rng, a, b, c, d)
 	elseif action == "claim" then
 		local res, why = Progression.claim(p, a, now, day, rng, b, c, d)
 		return res ~= nil, res or why
+	elseif Progression.Bots and type(action) == "string" and (action:sub(1, 3) == "bot" or action:sub(1, 3) == "cup") then
+		return Progression.Bots.act(p, action, now, rng, a, b, c, d)
 	end
 	return false, "action"
 end
