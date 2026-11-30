@@ -1,6 +1,6 @@
 # Battle Cats for Roblox: Setup Guide (no coding needed)
 
-*Version 8: team-based progression (gacha, your own cats and teams, stars, Ascension, Raids).*
+*Version 11: a full audit, AI vs AI, a Stage Maker, a smarter computer, real late-game progression, and everything saved.*
 
 This guide takes you from nothing to playing the 2D Battle Cats game in Roblox. You never have to write or edit code. Every step is a click or a download.
 
@@ -10,15 +10,18 @@ This guide takes you from nothing to playing the 2D Battle Cats game in Roblox. 
 - 772 cats, 902 stages, real cat and enemy animations, castles and backgrounds
 - abilities such as freeze, waves, crits and barriers, shown with the game's own effect animations
 - the real buttons and screens: battle buttons, Cat Cannon, Victory! / Defeat..., and the Upgrade screen with Catfruit Evolution
-- eight modes:
+- lots of modes, including:
   - **Story** (the real stages)
   - **Roguelike**: endless waves, Catfood, Gacha Balls and the real Rare Cat Capsules
-  - **Cat vs Cat**: against another player online, or against the computer at 5 difficulty levels, with **8 game modes** such as **Gacha Battle** (10 capsule rolls each, then fight), Uber Fest, Mirror Match and Roulette
+  - **Cat vs Cat**: against another player online, or against the computer at 6 difficulty levels, with **8 game modes** such as **Gacha Battle** (10 capsule rolls each, then fight), Uber Fest, Mirror Match and Roulette
   - **Sandbox**: spawn any cat or any enemy on either side, with switches for free money, instant recharge and unbreakable bases
   - **Boss Rush**: the story's bosses back to back, at 4 difficulties
   - **Endless Survival**: waves that keep getting tougher, with a boss every 5th wave. How long can you last?
   - **Daily Challenge**: a different stage with a special twist every day, for bonus XP
-  - **Raids** (new): one giant boss a week with its own huge health bar. Deal as much damage as you can with your own team.
+  - **Raids**: one giant boss a week with its own huge health bar. Deal as much damage as you can with your own team.
+  - **AI Arena** (new in v11): watch computer players battle each other. Pick both decks yourself, or watch a league of up to 256 AIs, or see how 200 AIs do on one stage.
+  - **Stage Maker** (new in v11): build your own stages, play them, and share them with a code.
+  - **XP Stages** (new in v11): big XP for levelling your cats, a few times a day.
 - a **Cat Guide** to browse all 772 cats, watch each form move, and read its stats and abilities
 - **your own collection (new in v8)**: roll the real capsules with Cat Food to build up the cats you really own, make **teams**, power cats up past the original game with **stars** and **Ascension**, and take your team into the team modes and the new weekly **Raids** against giant bosses. Your progress is saved.
 
@@ -155,7 +158,7 @@ You get XP and Catfruit by **winning stages** (Catfruit drops are picked from wh
 | Zero Legends | many | Very hard |
 | PAC-MAN Collab | 27 | Fun bonus |
 
-> Your lineup, levels, XP, Catfruit and evolutions reset when you stop the game. There's no saving yet.
+> **Story uses your active team** (the 10 cats in LINEUP, from your own collection, at their real levels and forms). Level them up in **MY CATS & TEAMS**. Your cats, XP, Catfruit and evolutions are **saved** (section 11). Each stage row shows what a win really pays. The first clear pays more and says **1st clear**.
 
 ---
 
@@ -176,7 +179,9 @@ Fight as many waves in a row as you can. Each wave is a real stage from the game
    - Click **Roll (1 Gacha Ball)** and watch the real capsule animation. A **NEW!** cat joins your collection; a cat you already have gets +1 level.
    - **Buy Ball** turns 150 Catfood into a ball.
 6. Click **Lineup / Upgrade** to put your new cats in your lineup (only cats you own are listed). Then pick a slot and click **Upgrade / Evolve** to spend XP and Catfruit. Evolved cats always fight in their newest form.
-7. If you **lose** a wave, the run is over. Your best wave is remembered until you stop the game. Click **New Run** to try again.
+7. If you **lose** a wave, you lose a **life**. You start with 1, and the **Nine Lives** relic adds more. With a life left, you can try the wave again. With none left, the run is over. Click **New Run** to try again.
+8. **Relics (new in v11):** after every boss wave, pick 1 of 3 relics. They really change your battles: Sharp Claws (+15% damage), Thick Fur (+20% health), Piggy Bank (+500 starting money), Cannon Battery, Nine Lives (an extra life), Lucky Charm (+2 Gacha Balls) and more. There are 15 in all.
+9. **Your run is saved:** leave in the middle and it is still there next time. Your best wave is saved too.
 
 > Every wave adds 3 % to the enemies' strength, and the stages move on from Empire of Cats to Stories of Legend, Uncanny Legends and Zero Legends. Keep upgrading!
 
@@ -214,11 +219,14 @@ In the modes that hand out random cats (Gacha Battle, Uber Fest, Mirror Match, P
 
 | Level | Name | How it plays |
 |---|---|---|
-| 1 | Kitten | slow, basic cats only |
-| 2 | Alley Cat | adds rare cats, uses the Cat Cannon |
-| 3 | Fighter | super rare cats, saves money for big cats |
-| 4 | Champion | Uber cats, true forms, fast decisions |
-| 5 | Legend | the best cats at high levels, almost instant decisions |
+| 1 | Kitten | slow, often sends the wrong cat at the wrong time, no Cat Cannon |
+| 2 | Alley Cat | adds rare cats and uses the Cat Cannon, still makes beginner moves |
+| 3 | Fighter | super rare cats, keeps meat shields in front, saves money for big cats |
+| 4 | Champion | Uber cats, true forms, fast and careful |
+| 5 | Legend | the best cats at high levels, almost no mistakes |
+| 6 | Mythic (new) | the strongest computer player: it beats Legend almost every time |
+
+Each computer player also has a **playing style**: Balanced, Rusher, Turtle, Economist, Artillery or Swarm. The battle bar shows which one you are facing.
 
 ### Against another player (online)
 
@@ -452,11 +460,11 @@ Version 9 doesn't add new modes. It makes everything nicer to use:
 - Power Ups count in Story, Roguelike, Endless, Boss Rush, the Daily Challenge and Raids. **Cat vs Cat is never boosted**, so it stays fair.
 - If you lose a story stage, the result window tells you what the next Cat Base level would give and has **Power Up** and **Team Tips** buttons.
 
-**Team Tips.** Every stage on Stage Select has a **Tips** button. It shows what the stage throws at you (for example "Mostly Red (62%), Black (21%). Boss: ...") and the best 10 cats for it: two cheap "meat shields" first, then cats that are strong against those enemies, then your strongest attackers, each with a reason. Switch between **all cats** (the story lineup can use any cat) and **my cats**. Press **Use as Lineup**, **Use + Fight this stage** or **Save as active team**. It also names three cats you don't own yet that would be great there. In **My Cats & Teams**, **Meta Team** fills a team with your strongest cats in one tap.
+**Team Tips.** Every stage on Stage Select has a **Tips** button. It shows what the stage throws at you (for example "Mostly Red (62%), Black (21%). Boss: ...") and the best 10 cats for it: two cheap "meat shields" first, then cats that are strong against those enemies, then your strongest attackers, each with a reason. Switch between **all cats** (the story lineup can use any cat) and **my cats**. Press **Use as Lineup**, **Use + Fight this stage** or **Save as active team**. It also names three cats you don't own yet that would be great there. In **My Cats & Teams**, **Meta Team** fills a team in one tap with an all-round team. It is built against every story stage at once and covers different enemy types.
 
 **Ranked (title screen, or the Ranked button on Cat vs Cat).** Everyone starts with a rating of 1,000. Ranked matches use Classic rules and your active team. Beating a stronger player gains more and losing to a weaker one costs more. Ratings go up through seven tiers: Kitten, Alley Cat, House Cat, Lion Cat, Titan Cat, Dragon Cat and Legend Cat.
 
-- **Ranked vs Computer** picks the computer level whose rating is closest to yours (Lv 1 = 800 up to Lv 5 = 1,550), so you can climb even when nobody else is in the server.
+- **Ranked vs Computer** picks the computer level whose rating is closest to yours (Lv 1 = 800 up to Lv 6 = 1,800), so you can climb even when nobody else is in the server.
 - **Ranked Online** matches you with the player in the server whose rating is closest. Leaving a ranked match counts as a loss.
 - The **leaderboard** has two tabs: **This server**, and **Everyone** (every player of your game, saved with DataStores, so it works in a published game).
 
@@ -469,6 +477,47 @@ Version 9 doesn't add new modes. It makes everything nicer to use:
 
 - **Art in every mode**: enemies that arrived before their pictures had loaded (most often in Endless) used to stay plain shapes for the rest of the battle. Now they switch to their real animated art as soon as it arrives. Endless loads the next waves in the background. Art in use is never thrown out of memory, and if the art takes longer than the loading screen allows, the castles, icons and buttons still appear when it arrives.
 - A new test (`tests/test_mode_sweep.py`) plays every mode with the real art (5 story chapters, Roguelike, all 8 Cat vs Cat modes including Gacha Battle and Roulette, Sandbox, Boss Rush, Endless, Daily and Raids) and checks that every unit gets its art, nothing errors, and every result window has a way back.
+
+### The big update (v11)
+
+Version 11 checked every mode and fixed what didn't work. Everything the game shows now really happens.
+
+**Later chapters are beatable now.** In the original game, Stories of Legend and the Legends chapters are beaten with three things: stronger cats (Cat Attack / Health Up and treasures add about ×2.5), lots of XP, and cats that counter each stage. The game now has all three:
+
+- **Cat Attack Up** and **Cat Health Up** on the Power Up screen, plus attack and health treasures from Empire of Cats, Stories of Legend and Uncanny Legends. With everything maxed, your cats hit and survive about 2.5× better. Team Power counts these boosts.
+- **XP Stages** (Stage Select, the **XP Stages** tab), like the original's Sweet XP stages:
+
+  | Stage | XP | For |
+  |---|---|---|
+  | Easy | 30,000 | new teams (Lv 10+) |
+  | Hard | 150,000 | Lv 30 evolved cats with some Power Ups |
+  | Merciless | 500,000 | Lv 45+ teams with Power Ups |
+
+  You get rewards for 6 clears a day. Study and Cat Jobs boost them.
+- Story stages pay 2.5× more XP, and levelling past Lv 30 stops getting more expensive.
+- **Use Tips on hard stages.** The Tips team (counters for that stage) clears far more late stages than your strongest cats.
+
+**Smarter computer players.** One brain now plays every computer opponent, the Cat CPU item and every AI in the AI Arena. It reads the field, keeps cheap cats in front, saves for its best cats, fires the cannon at crowds and defends when its base is in danger. The levels were tested against each other in hundreds of matches, so each one really is stronger than the last. **Lv 6 Mythic** is new.
+
+**AI Arena (title screen).**
+
+- **Exhibition:** pick both decks (any cats, any level, filter by rarity) or let each AI build its own. Pick each AI's level and style, then watch.
+- **AI League:** 32 to 256 computer players, each with its own name, level, style and deck, play a knockout tournament. Press **Watch** on any match to see it live; it plays out exactly like the result. A table shows which styles and levels win most.
+- **Stage Trials:** 16 to 200 AIs each try the same story stage. See which levels and styles clear it and the fastest clear, and watch any attempt.
+
+**Stage Maker (title screen).** Press **New Stage** and choose the name, background, castle, base health, length, enemy limit and up to 10 enemy rows: which enemy, how strong, when it first comes and how often, and whether it's a boss. Press **Save** (up to 10 stages, saved to your account), then **Play** to try it. **Share** gives you a code that a friend can paste in to get your stage. Custom stages don't pay rewards.
+
+**Really random.** Capsule rolls, Gacha Battle, Roulette and the computer's decks now use real random numbers, so no two rolls or matches come out the same.
+
+**More that's new or fixed:**
+
+- **Cat Combos** from the original: put the right cats together and the whole team gets a bonus, such as attack, health, money, or a faster cannon. The **Combos** button on the lineup screen lists your active combos and the ones you are one cat away from. The Teams screen lists active ones. "XP from battles" combos really add XP.
+- **Battle items** on Stage Select: Rich Cat, Sniper the Cat, Cat CPU (the computer plays for you) and Cat Jobs (×1.5 XP). Switch one on, then start a stage.
+- **Trait Training** (Power Up) makes "Strong" and "Massive Damage" cats hit harder, like the original's treasures.
+- Every result window shows exactly what you got, with **FIRST CLEAR** marked. Best scores in Endless, Roguelike and Boss Rush are saved.
+- **Everything is saved:** your cats, teams, Power Ups, items, best scores, custom stages, your roguelike run and your settings.
+- If neither base falls before time runs out, the side that defeated clearly more units wins.
+- The Sandbox spawn list shows every released cat. The title screen has PLAY plus 15 modes (AI ARENA and STAGE MAKER are new).
 
 ---
 

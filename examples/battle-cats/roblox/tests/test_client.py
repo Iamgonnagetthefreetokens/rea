@@ -184,13 +184,13 @@ def main() -> int:
     for _, t in ipairs(tabs) do
       one(t)
       frames(1)
-      local rows = M.buttons(gui, "Base ")
+      local rows = M.buttons(gui, " XP +")
       say(t .. ": stage rows on first map = " .. #rows)
     end
 
     -- play: PAC-MAN chapter, first stage, at x4 speed
     one("PAC-MAN Collab")
-    M.click(M.buttons(gui, "1. Pac-Dots in the Maze | Base")[1]); M.runTasks(0)
+    M.click(M.buttons(gui, "1. Pac-Dots in the Maze | ")[1]); M.runTasks(0)
     one("x1"); one("x2")  -- -> x4
     local deploys = M.findAll(gui, function(c) return c.ClassName == "TextButton" and string.find(M.textOf(c), "c$") end)
     local t = 0
@@ -232,7 +232,7 @@ def main() -> int:
 
     -- a hard stage, lose it quickly
     one("Uncanny Legends")
-    M.click(M.buttons(gui, "Base ")[1]); M.runTasks(0)
+    M.click(M.buttons(gui, " XP +")[1]); M.runTasks(0)
     for i = 1, 6000 do frames(1, 1/30); if #M.buttons(gui, "Retry") > 0 then break end end
     local defeat = #M.findAll(gui, function(c) return c.ClassName == "TextLabel" and c.Text == "DEFEAT..." end) > 0
     say("idle on Uncanny Legends -> defeat screen: " .. tostring(defeat))
@@ -549,7 +549,7 @@ def main() -> int:
     say("power up: Cat Base Lv " .. lvB0 .. " -> " .. Prog.powerLevel(prof(), "base") .. ", base " .. hp0 .. " -> " .. hp1 .. " HP, XP " .. xpB0 .. " -> " .. prof().xp .. ", label '" .. baseText .. "'")
     one("Back"); frames(1)
     one("PLAY"); one("Empire of Cats"); frames(2)
-    M.click(M.buttons(gui, "Base ")[1]); M.runTasks(0); frames(5)
+    M.click(M.buttons(gui, " XP +")[1]); M.runTasks(0); frames(5)
     local bmax = M.lastBattle and M.lastBattle.catBase.maxHp
     say("story battle base: " .. tostring(bmax) .. " HP")
     M.power10 = hp1 == hp0 + 4000 and prof().xp < xpB0 and bmax == hp1 and baseText:find("HP") ~= nil

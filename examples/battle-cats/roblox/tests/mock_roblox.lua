@@ -316,7 +316,10 @@ function M.buttons(root, text)
 		return c.ClassName == "TextButton" and (text == nil or string.find(M.textOf(c), text, 1, true) ~= nil)
 	end)
 end
-function M.click(btn) btn.Activated:Fire() end
+function M.click(btn)
+	if btn == nil then error(debug.traceback("M.click: no such button"), 2) end
+	btn.Activated:Fire()
+end
 
 M.Players = Players
 M.PlayerGui = pg

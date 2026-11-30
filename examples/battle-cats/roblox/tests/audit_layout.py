@@ -338,6 +338,8 @@ SCREENS = [
     ("Stage Trials: list", 'one("AI ARENA"); one("Stage Trials"); one("16 AIs")'),
     ("Stage Maker", 'one("STAGE MAKER")'),
     ("Stage Maker: editor", 'one("STAGE MAKER"); one("New Stage"); frames(2)'),
+    ("XP Stages", 'one("PLAY"); one("XP Stages")'),
+    ("Teams: meta question", 'one("MY CATS"); press("Meta Team")'),
     ("Help", 'one("Help")'),
     ("Battle: quit question", 'one("PLAY"); one("PAC-MAN Collab"); row("1. Pac-Dots"); frames(30); one("Pause"); press("Quit")'),
     ("Sandbox: rules page", 'one("SANDBOX"); try("Start"); frames(30); one("Rules & Tools")'),

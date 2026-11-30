@@ -747,7 +747,7 @@ function Progression.rewardFor(p, kind, a, b, c, d)
 		local k = Progression.stageKey(a, b, c)
 		return Progression.storyReward(a, b, c, k ~= nil and p.clears[k] == nil)
 	elseif kind == "vsai" then
-		local lv = math.max(1, math.min(5, math.floor(tonumber(a) or 1)))
+		local lv = math.max(1, math.min(#Progression.AI_ELO, math.floor(tonumber(a) or 1)))
 		if b == "win" then return { food = 60 * lv, xp = 5000 * lv } end
 		return { food = 15 * lv, xp = 1200 * lv }
 	elseif kind == "bossrush" then
@@ -874,7 +874,7 @@ end
 Progression.ELO_START = 1000
 Progression.ELO_K = 32             -- online
 Progression.ELO_K_AI = 20          -- vs the computer
-Progression.AI_ELO = { 800, 950, 1100, 1300, 1550 }
+Progression.AI_ELO = { 800, 950, 1100, 1300, 1550, 1800 }   -- v11: Lv 6 Mythic
 Progression.RANKED_TIERS = {
 	{ name = "Kitten", elo = 0, color = { 200, 200, 200 } },
 	{ name = "Alley Cat", elo = 1050, color = { 205, 160, 110 } },
@@ -1047,7 +1047,8 @@ function Progression.traitValue(p)
 end
 
 function Progression.traitText(t)
-	return string.format("Strong x%.2f  Massive x%.1f  Resist 1/%.1f", 1.5 + 0.3 * t, 3 + t, 1 / (0.25 - 0.05 * math.min(t, 1.5)))
+	-- (Massive Damage grows with it: x3 -> x4.5; Resistant cats take less)
+	return string.format("Strong x%.2f", 1.5 + 0.3 * t)
 end
 
 ---------------------------------------------------------------- battle items (v11)

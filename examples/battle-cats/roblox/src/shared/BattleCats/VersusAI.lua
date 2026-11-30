@@ -23,7 +23,7 @@ VersusAI.__index = VersusAI
 
 -- the five ranked / Cat vs Cat levels (CatAI has a 6th, Mythic, for AI vs AI)
 VersusAI.LEVELS = {}
-for i = 1, 5 do
+for i = 1, #CatAI.LEVELS do
 	local L, S = CatAI.LEVELS[i], CatAI.LINEUP_SPEC[i]
 	VersusAI.LEVELS[i] = { name = L.name, lv = S.catLevel, form = S.form, think = L.think }
 end

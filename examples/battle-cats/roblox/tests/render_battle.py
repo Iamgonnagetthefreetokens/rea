@@ -181,7 +181,7 @@ class Raster:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--chapter", default="PAC-MAN Collab")
-    ap.add_argument("--stage", default="1. Pac-Dots in the Maze | Base")
+    ap.add_argument("--stage", default="1. Pac-Dots in the Maze | ")
     ap.add_argument("--frames", type=int, default=900)
     ap.add_argument("--shots", type=int, default=4)
     ap.add_argument("--keys", default="", help="keys to press before the first shot, e.g. 'Left*20,Minus*2'")
